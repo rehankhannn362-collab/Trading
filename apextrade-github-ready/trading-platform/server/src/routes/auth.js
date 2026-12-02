@@ -1,12 +1,19 @@
 import { Router } from 'express';
-import { authController } from '../controllers/authController.js';
-import { requireAuth } from '../middleware/requireAuth.js';
+import { createAuthController } from '../controllers/authController.js';
+import { authService as defaultAuthService } from '../services/authService.js';
+import { createRequireAuth } from '../middleware/requireAuth.js';
 
-const router = Router();
+export function createAuthRouter(service = defaultAuthService) {
+  const router = Router();
+  const authController = createAuthController(service);
+  const requireAuth = createRequireAuth(service);
 
-router.post('/register', authController.register);
-router.post('/login', authController.login);
-router.get('/me', requireAuth, authController.me);
-router.post('/logout', requireAuth, authController.logout);
+  router.post('/register', authController.register);
+  router.post('/login', authController.login);
+  router.get('/me', requireAuth, authController.me);
+  router.post('/logout', requireAuth, authController.logout);
 
-export default router;
+  return router;
+}
+
+export default createAuthRouter();
