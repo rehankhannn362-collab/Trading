@@ -42,6 +42,9 @@ function connect(url, token) {
     });
     socket.once('open', () => resolve(socket));
     socket.once('error', reject);
+    socket.once('unexpected-response', (_request, response) => {
+      reject(new Error(`WebSocket handshake rejected: HTTP ${response.statusCode}`));
+    });
   });
 }
 
