@@ -1,6 +1,5 @@
 import { WebSocketServer, WebSocket } from 'ws';
 import { simulator as defaultSimulator } from '../engine/marketSimulator.js';
-import { orderBookManager } from '../engine/orderBook.js';
 import { accountRegistry as defaultAccountRegistry } from './accountRegistry.js';
 import { authService as defaultAuthService } from './authService.js';
 
@@ -8,6 +7,7 @@ export class WebSocketService {
   constructor({ simulator = defaultSimulator, accountRegistry = defaultAccountRegistry, authService = defaultAuthService } = {}) {
     this.simulator = simulator;
     this.accountRegistry = accountRegistry;
+    this.orderBook = accountRegistry.orderBook;
     this.authService = authService;
     this.wss = null;
     this.clients = new Map(); // ws -> { accountId, token, channels }
@@ -46,7 +46,7 @@ export class WebSocketService {
 
     this.unsubscribeHandlers.push(
       this.simulator.subscribeTicks((symbol, ticker) => {
-        orderBookManager.setMarkPrice(symbol, ticker.price);
+        this.orderBook.setMarkPrice(symbol, ticker.price);
         for (const accountId of this.accountRegistry.listAccountIds()) {
           const account = this.accountRegistry.requireAccount(accountId);
           if (account.matchingEngine.checkTriggers(symbol, ticker.price).length) this.broadcastPortfolioUpdate(accountId);
@@ -62,7 +62,7 @@ export class WebSocketService {
         this.broadcastToChannel('tickers', { type: 'tick', symbol, data: ticker });
         const channel = `depth:${symbol}`;
         if (this.hasChannelSubscribers(channel)) {
-          this.broadcastToChannel(channel, { type: 'depth', symbol, data: orderBookManager.getSnapshot(symbol) });
+          this.broadcastToChannel(channel, { type: 'depth', symbol, data: this.orderBook.getSnapshot(symbol) });
         }
       }),
       this.simulator.subscribeTrades((symbol, trade) => {
@@ -131,7 +131,7 @@ export class WebSocketService {
       client.channels.add(target);
       if (target.startsWith('depth:')) {
         const sym = target.slice(6);
-        this.send(ws, { type: 'depth', symbol: sym, data: orderBookManager.getSnapshot(sym) });
+        this.send(ws, { type: 'depth', symbol: sym, data: this.orderBook.getSnapshot(sym) });
       } else if (target.startsWith('trades:')) {
         const sym = target.slice(7);
         this.send(ws, { type: 'snapshot:trades', symbol: sym, data: this.simulator.getRecentTrades(sym) });
