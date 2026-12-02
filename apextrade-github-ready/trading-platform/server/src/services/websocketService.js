@@ -1,221 +1,188 @@
 import { WebSocketServer, WebSocket } from 'ws';
-import { simulator } from '../engine/marketSimulator.js';
-import { orderBookManager } from '../engine/orderBook.js';
-import { matchingEngine } from '../engine/matchingEngine.js';
-import { portfolioService } from './portfolioService.js';
+import { simulator as defaultSimulator } from '../engine/marketSimulator.js';
+import { accountRegistry as defaultAccountRegistry } from './accountRegistry.js';
+import { authService as defaultAuthService } from './authService.js';
 
-/**
- * WebSocket Real-Time Broadcasting Service
- * Manages subscriptions for market tickers, L2 depth orderbook,
- * live trade tape, candle updates, and private execution fills.
- */
 export class WebSocketService {
-  constructor() {
+  constructor({ simulator = defaultSimulator, accountRegistry = defaultAccountRegistry, authService = defaultAuthService } = {}) {
+    this.simulator = simulator;
+    this.accountRegistry = accountRegistry;
+    this.orderBook = accountRegistry.orderBook;
+    this.authService = authService;
     this.wss = null;
-    this.clients = new Map(); // ws -> Set(channels)
+    this.clients = new Map(); // ws -> { accountId, token, channels }
+    this.unsubscribeHandlers = [];
+    this.subscribedEngines = new Set();
   }
 
   initialize(server) {
-    this.wss = new WebSocketServer({ server, path: '/ws' });
-
-    this.wss.on('connection', (ws) => {
-      this.clients.set(ws, new Set(['tickers', 'portfolio']));
-
-      // Send initial welcome message and full ticker snapshot
-      ws.send(JSON.stringify({
-        type: 'snapshot:tickers',
-        data: simulator.getAllTickers()
-      }));
-
-      // Send initial portfolio state
-      const currentPrices = {};
-      for (const t of simulator.getAllTickers()) {
-        currentPrices[t.symbol] = t.price;
+    if (this.wss) throw new Error('WebSocket service is already initialized');
+    this.wss = new WebSocketServer({
+      server, path: '/ws',
+      verifyClient: ({ req }, done) => {
+        let token;
+        try { token = new URL(req.url, 'http://localhost').searchParams.get('token'); } catch {}
+        const user = token ? this.authService.authenticate(token) : null;
+        if (!user) return done(false, 401, 'Authentication required');
+        req.auth = user;
+        req.authToken = token;
+        done(true);
       }
-      ws.send(JSON.stringify({
-        type: 'snapshot:portfolio',
-        data: portfolioService.getPortfolio(currentPrices)
-      }));
+    });
 
-      ws.on('message', (message) => {
-        try {
-          const parsed = JSON.parse(message.toString());
-          this.handleClientMessage(ws, parsed);
-        } catch (err) {
-          ws.send(JSON.stringify({ type: 'error', message: 'Invalid JSON payload' }));
+    this.wss.on('connection', (ws, req) => {
+      const client = { accountId: req.auth.accountId, token: req.authToken, channels: new Set(['tickers', 'portfolio']) };
+      this.clients.set(ws, client);
+      this.send(ws, { type: 'snapshot:tickers', data: this.simulator.getAllTickers() });
+      this.sendPortfolioSnapshot(ws, client.accountId);
+      ws.on('message', raw => {
+        try { this.handleClientMessage(ws, JSON.parse(raw.toString())); }
+        catch { this.send(ws, { type: 'error', message: 'Invalid JSON payload' }); }
+      });
+      const cleanup = () => this.clients.delete(ws);
+      ws.on('close', cleanup);
+      ws.on('error', cleanup);
+    });
+
+    this.unsubscribeHandlers.push(
+      this.simulator.subscribeTicks((symbol, ticker) => {
+        this.orderBook.setMarkPrice(symbol, ticker.price);
+        for (const accountId of this.accountRegistry.listAccountIds()) {
+          const account = this.accountRegistry.requireAccount(accountId);
+          if (account.matchingEngine.checkTriggers(symbol, ticker.price).length) this.broadcastPortfolioUpdate(accountId);
+          const triggers = account.portfolioService.checkTpSl(symbol, ticker.price);
+          for (const trigger of triggers) {
+            this.broadcastPrivate(accountId, 'portfolio', {
+              type: 'position:closed', reason: trigger.reason, symbol,
+              fillPrice: trigger.fillPrice, pnl: trigger.pnl
+            });
+          }
+          if (triggers.length) this.broadcastPortfolioUpdate(accountId);
         }
-      });
-
-      ws.on('close', () => {
-        this.clients.delete(ws);
-      });
-
-      ws.on('error', (err) => {
-        console.error('WebSocket client error:', err);
-        this.clients.delete(ws);
-      });
-    });
-
-    // Wire up Market Simulator events
-    simulator.subscribeTicks((symbol, ticker, trade) => {
-      orderBookManager.setMarkPrice(symbol, ticker.price);
-
-      // Check resting limit orders trigger
-      const fills = matchingEngine.checkTriggers(symbol, ticker.price);
-      if (fills.length > 0) {
-        this.broadcastPortfolioUpdate();
-      }
-
-      // Check Take Profit and Stop Loss triggers
-      const tpSlTriggers = portfolioService.checkTpSl(symbol, ticker.price);
-      if (tpSlTriggers.length > 0) {
-        this.broadcastPortfolioUpdate();
-        for (const trig of tpSlTriggers) {
-          this.broadcastToChannel('portfolio', {
-            type: 'position:closed',
-            reason: trig.reason,
-            symbol,
-            fillPrice: trig.fillPrice,
-            pnl: trig.pnl
-          });
+        this.broadcastToChannel('tickers', { type: 'tick', symbol, data: ticker });
+        const channel = `depth:${symbol}`;
+        if (this.hasChannelSubscribers(channel)) {
+          this.broadcastToChannel(channel, { type: 'depth', symbol, data: this.orderBook.getSnapshot(symbol) });
         }
-      }
+      }),
+      this.simulator.subscribeTrades((symbol, trade) => {
+        const channel = `trades:${symbol}`;
+        if (this.hasChannelSubscribers(channel)) this.broadcastToChannel(channel, { type: 'trade', symbol, data: trade });
+      }),
+      this.simulator.subscribeCandles((symbol, timeframe, candle, isClosed) => {
+        const channel = `candles:${symbol}:${timeframe}`;
+        if (this.hasChannelSubscribers(channel)) {
+          this.broadcastToChannel(channel, { type: 'candle', symbol, timeframe, isClosed, data: candle });
+        }
+      })
+    );
 
-      // Broadcast ticker
-      this.broadcastToChannel('tickers', {
-        type: 'tick',
-        symbol,
-        data: ticker
-      });
+    for (const id of this.accountRegistry.listAccountIds()) this.attachAccount(this.accountRegistry.requireAccount(id));
+    this.unsubscribeHandlers.push(this.accountRegistry.subscribeAccounts(account => this.attachAccount(account)));
+    return this.wss;
+  }
 
-      // Broadcast order book snapshot
-      const depthChannel = `depth:${symbol}`;
-      if (this.hasChannelSubscribers(depthChannel)) {
-        const bookSnapshot = orderBookManager.getSnapshot(symbol);
-        this.broadcastToChannel(depthChannel, {
-          type: 'depth',
-          symbol,
-          data: bookSnapshot
-        });
-      }
-    });
+  attachAccount(account) {
+    if (this.subscribedEngines.has(account.matchingEngine)) return;
+    this.subscribedEngines.add(account.matchingEngine);
+    this.unsubscribeHandlers.push(account.matchingEngine.onFill((order, position) => {
+      this.broadcastPortfolioUpdate(account.id);
+      this.broadcastPrivate(account.id, 'portfolio', { type: 'order:filled', order, position });
+    }));
+  }
 
-    simulator.subscribeTrades((symbol, trade) => {
-      const channel = `trades:${symbol}`;
-      if (this.hasChannelSubscribers(channel)) {
-        this.broadcastToChannel(channel, {
-          type: 'trade',
-          symbol,
-          data: trade
-        });
-      }
-    });
+  send(ws, payload) {
+    if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(payload));
+  }
 
-    simulator.subscribeCandles((symbol, timeframe, candle, isClosed) => {
-      const channel = `candles:${symbol}:${timeframe}`;
-      if (this.hasChannelSubscribers(channel)) {
-        this.broadcastToChannel(channel, {
-          type: 'candle',
-          symbol,
-          timeframe,
-          isClosed,
-          data: candle
-        });
-      }
-    });
+  currentPrices() {
+    return Object.fromEntries(this.simulator.getAllTickers().map(t => [t.symbol, t.price]));
+  }
 
-    // Wire up order fill notifications
-    matchingEngine.onFill((order, position) => {
-      this.broadcastPortfolioUpdate();
-      this.broadcastToChannel('portfolio', {
-        type: 'order:filled',
-        order,
-        position
-      });
-    });
+  sendPortfolioSnapshot(ws, accountId) {
+    const account = this.accountRegistry.getAccount(accountId);
+    if (!account) return ws.close(1008, 'Account unavailable');
+    this.send(ws, { type: 'snapshot:portfolio', data: account.portfolioService.getPortfolio(this.currentPrices()) });
+    this.send(ws, { type: 'snapshot:orders', data: account.matchingEngine.getOpenOrders() });
+  }
+
+  isSessionValid(ws, client) {
+    const user = this.authService.authenticate(client.token);
+    if (user && user.accountId === client.accountId) return true;
+    this.clients.delete(ws);
+    if (ws.readyState === WebSocket.OPEN) ws.close(1008, 'Session expired or revoked');
+    return false;
   }
 
   handleClientMessage(ws, message) {
+    const client = this.clients.get(ws);
+    if (!client || !this.isSessionValid(ws, client)) return;
     const { action, channel, symbol, timeframe } = message;
-    const clientSubs = this.clients.get(ws);
-    if (!clientSubs) return;
-
     if (action === 'ping') {
-      ws.send(JSON.stringify({ type: 'pong', timestamp: Date.now() }));
+      this.send(ws, { type: 'pong', timestamp: Date.now() });
       return;
     }
-
     if (action === 'subscribe') {
-      const ch = channel || (symbol && timeframe ? `candles:${symbol}:${timeframe}` : symbol ? `depth:${symbol}` : 'tickers');
-      clientSubs.add(ch);
-
-      // Send initial snapshot for the subscribed channel
-      if (ch.startsWith('depth:')) {
-        const sym = ch.split(':')[1];
-        ws.send(JSON.stringify({
-          type: 'depth',
-          symbol: sym,
-          data: orderBookManager.getSnapshot(sym)
-        }));
-      } else if (ch.startsWith('trades:')) {
-        const sym = ch.split(':')[1];
-        ws.send(JSON.stringify({
-          type: 'snapshot:trades',
-          symbol: sym,
-          data: simulator.getRecentTrades(sym)
-        }));
-      } else if (ch.startsWith('candles:')) {
-        const [, sym, tf] = ch.split(':');
-        ws.send(JSON.stringify({
-          type: 'snapshot:candles',
-          symbol: sym,
-          timeframe: tf,
-          data: simulator.getCandles(sym, tf)
-        }));
+      const target = channel || (symbol && timeframe ? `candles:${symbol}:${timeframe}` : symbol ? `depth:${symbol}` : 'tickers');
+      if (typeof target !== 'string' || target.length > 100) {
+        this.send(ws, { type: 'error', message: 'Invalid channel' });
+        return;
       }
+      client.channels.add(target);
+      if (target.startsWith('depth:')) {
+        const sym = target.slice(6);
+        this.send(ws, { type: 'depth', symbol: sym, data: this.orderBook.getSnapshot(sym) });
+      } else if (target.startsWith('trades:')) {
+        const sym = target.slice(7);
+        this.send(ws, { type: 'snapshot:trades', symbol: sym, data: this.simulator.getRecentTrades(sym) });
+      } else if (target.startsWith('candles:')) {
+        const [, sym, tf] = target.split(':');
+        this.send(ws, { type: 'snapshot:candles', symbol: sym, timeframe: tf, data: this.simulator.getCandles(sym, tf) });
+      } else if (target === 'portfolio') this.sendPortfolioSnapshot(ws, client.accountId);
       return;
     }
-
-    if (action === 'unsubscribe') {
-      const ch = channel;
-      if (ch) {
-        clientSubs.delete(ch);
-      }
-      return;
-    }
+    if (action === 'unsubscribe' && typeof channel === 'string') client.channels.delete(channel);
   }
 
   hasChannelSubscribers(channel) {
-    for (const subs of this.clients.values()) {
-      if (subs.has(channel)) return true;
-    }
+    for (const client of this.clients.values()) if (client.channels.has(channel)) return true;
     return false;
   }
 
   broadcastToChannel(channel, payload) {
-    const msg = JSON.stringify(payload);
-    for (const [ws, subs] of this.clients.entries()) {
-      if (subs.has(channel) && ws.readyState === WebSocket.OPEN) {
-        ws.send(msg);
-      }
+    for (const [ws, client] of this.clients) {
+      if (!client.channels.has(channel) || ws.readyState !== WebSocket.OPEN) continue;
+      if (channel === 'portfolio' && !this.isSessionValid(ws, client)) continue;
+      this.send(ws, payload);
     }
   }
 
-  broadcastPortfolioUpdate() {
-    const currentPrices = {};
-    for (const t of simulator.getAllTickers()) {
-      currentPrices[t.symbol] = t.price;
+  broadcastPrivate(accountId, channel, payload) {
+    for (const [ws, client] of this.clients) {
+      if (client.accountId !== accountId || !client.channels.has(channel)) continue;
+      if (!this.isSessionValid(ws, client)) continue;
+      this.send(ws, payload);
     }
-    const portfolio = portfolioService.getPortfolio(currentPrices);
-    const openOrders = matchingEngine.getOpenOrders();
+  }
 
-    this.broadcastToChannel('portfolio', {
+  broadcastPortfolioUpdate(accountId) {
+    const account = this.accountRegistry.getAccount(accountId);
+    if (!account) return;
+    this.broadcastPrivate(accountId, 'portfolio', {
       type: 'portfolio:updated',
       data: {
-        portfolio,
-        openOrders
+        portfolio: account.portfolioService.getPortfolio(this.currentPrices()),
+        openOrders: account.matchingEngine.getOpenOrders()
       }
     });
+  }
+
+  close() {
+    for (const unsubscribe of this.unsubscribeHandlers.splice(0)) unsubscribe();
+    for (const ws of this.clients.keys()) ws.close(1001, 'Server shutting down');
+    this.clients.clear();
+    if (this.wss) { this.wss.close(); this.wss = null; }
+    this.subscribedEngines.clear();
   }
 }
 

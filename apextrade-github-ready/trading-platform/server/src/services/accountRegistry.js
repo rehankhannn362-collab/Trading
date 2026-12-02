@@ -28,6 +28,7 @@ export class AccountRegistry {
     this.orderBook = orderBook;
     this.defaultAccountId = validateAccountId(defaultAccountId);
     this.accounts = new Map();
+    this.accountListeners = new Set();
 
     const matchingEngine = defaultEngine || (
       defaultPortfolio === defaultPortfolioService && orderBook === defaultOrderBook
@@ -56,7 +57,18 @@ export class AccountRegistry {
     const account = { id: accountId, portfolioService, matchingEngine };
 
     this.accounts.set(accountId, account);
+    for (const listener of this.accountListeners) {
+      try { listener(account); } catch (error) {
+        console.error('Account registry listener failed:', error);
+      }
+    }
     return account;
+  }
+
+  subscribeAccounts(callback) {
+    if (typeof callback !== 'function') throw new TypeError('Account listener must be a function');
+    this.accountListeners.add(callback);
+    return () => this.accountListeners.delete(callback);
   }
 
   getAccount(accountId) {
