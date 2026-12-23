@@ -24,7 +24,7 @@ export async function fetchJson(url, options = {}) {
   const data = res.status === 204 ? null : await res.json();
 
   if (!res.ok) {
-    if (res.status === 401 && !url.includes('/auth/')) unauthorizedHandler?.();
+    if (res.status === 401 && (!url.includes('/auth/') || url.endsWith('/auth/me'))) unauthorizedHandler?.();
     throw new Error(data?.error || `HTTP error ${res.status}`);
   }
   return data?.data;
