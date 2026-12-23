@@ -18,14 +18,20 @@ function createDatabasePath(path) {
  * Keeping database access synchronous also keeps the existing in-memory
  * trading services' request lifecycle deterministic.
  */
-export function createDatabase({
-  path = process.env.DATABASE_PATH || DEFAULT_DATABASE_PATH
-} = {}) {
-  const database = new DatabaseSync(createDatabasePath(path));
+export function createDatabase({ path } = {}) {
+  // Node's test runner starts test files in separate processes. Give each
+  // worker its own default database so parallel imports cannot contend on
+  // WAL setup or migrations. Explicit paths remain untouched for persistence
+  // and restart tests.
+  const configuredPath = path || process.env.DATABASE_PATH ||
+    (process.env.NODE_TEST_CONTEXT
+      ? `${DEFAULT_DATABASE_PATH}.${process.pid}.test`
+      : DEFAULT_DATABASE_PATH);
+  const database = new DatabaseSync(createDatabasePath(configuredPath));
 
+  database.exec('PRAGMA busy_timeout = 5000');
   database.exec('PRAGMA foreign_keys = ON');
   database.exec('PRAGMA journal_mode = WAL');
-  database.exec('PRAGMA busy_timeout = 5000');
 
   database.exec(`
     CREATE TABLE IF NOT EXISTS schema_migrations (
