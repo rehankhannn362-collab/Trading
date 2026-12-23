@@ -18,12 +18,12 @@ function temporaryDatabase(t) {
 }
 
 test('SQLite migrations are applied once and enable foreign keys', t => {
-  const { database } = temporaryDatabase(t);
+  const { path, database } = temporaryDatabase(t);
   assert.equal(database.prepare('PRAGMA foreign_keys').get().foreign_keys, 1);
   assert.equal(database.prepare('SELECT version FROM schema_migrations').all().length, 1);
   database.close();
 
-  const reopened = createDatabase({ path: join(tmpdir(), 'missing-apextrade-test.sqlite') });
+  const reopened = createDatabase({ path });
   assert.equal(reopened.prepare('SELECT version FROM schema_migrations').all().length, 1);
   reopened.close();
 });
