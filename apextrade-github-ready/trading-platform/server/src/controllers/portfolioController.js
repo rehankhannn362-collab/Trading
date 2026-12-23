@@ -26,7 +26,9 @@ export function createPortfolioController({
         const { symbol } = req.body;
         const ticker = symbol ? simulator.getTicker(symbol) : null;
         const currentPrice = ticker ? ticker.price : null;
-        const closed = accountFor(req).portfolioService.closePosition(req.params.id, currentPrice);
+        const account = accountFor(req);
+        const closed = account.portfolioService.closePosition(req.params.id, currentPrice);
+        accountRegistry.persistAccount(account);
         res.json({ success: true, data: closed });
       } catch (err) {
         res.status(400).json({ success: false, error: err.message });
@@ -36,7 +38,9 @@ export function createPortfolioController({
     updatePositionTpSl: (req, res) => {
       try {
         const { takeProfit, stopLoss } = req.body;
-        const updated = accountFor(req).portfolioService.updatePositionTpSl(req.params.id, { takeProfit, stopLoss });
+        const account = accountFor(req);
+        const updated = account.portfolioService.updatePositionTpSl(req.params.id, { takeProfit, stopLoss });
+        accountRegistry.persistAccount(account);
         res.json({ success: true, data: updated });
       } catch (err) {
         res.status(400).json({ success: false, error: err.message });
@@ -46,7 +50,9 @@ export function createPortfolioController({
     claimFaucet: (req, res) => {
       try {
         const { amount = 10000 } = req.body || {};
-        const balances = accountFor(req).portfolioService.claimFaucet(Number(amount));
+        const account = accountFor(req);
+        const balances = account.portfolioService.claimFaucet(Number(amount));
+        accountRegistry.persistAccount(account);
         res.json({ success: true, data: balances, message: `Successfully deposited $${amount} demo funds.` });
       } catch (err) {
         res.status(400).json({ success: false, error: err.message });
@@ -68,6 +74,7 @@ export function createPortfolioController({
         const account = accountFor(req);
         account.matchingEngine.resetAll();
         const portfolio = account.portfolioService.resetAll();
+        accountRegistry.persistAccount(account);
         res.json({ success: true, data: portfolio, message: 'Your portfolio has been reset to defaults.' });
       } catch (err) {
         res.status(500).json({ success: false, error: err.message });
