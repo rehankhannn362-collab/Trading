@@ -24,9 +24,11 @@ async function startApp() {
   };
 }
 
-function connect(url, token) {
+function connect(url, token, useSubprotocol = false) {
   return new Promise((resolve, reject) => {
-    const socket = new WebSocket(`${url}?token=${encodeURIComponent(token)}`);
+    const socket = useSubprotocol
+      ? new WebSocket(url, ['apextrade', token])
+      : new WebSocket(`${url}?token=${encodeURIComponent(token)}`);
     socket.messageQueue = [];
     socket.messageWaiters = [];
     socket.on('message', raw => {
@@ -74,6 +76,21 @@ test('WebSocket connections require a valid authenticated session', async () => 
     await waitForMessage(socket, message => message.type === 'snapshot:portfolio');
     socket.close();
   } finally {
+    await app.close();
+  }
+});
+
+test('browser WebSocket clients can authenticate with a subprotocol token', async () => {
+  const app = await startApp();
+  let socket;
+  try {
+    const user = await register(app.authService, 'ws-subprotocol@example.com');
+    socket = await connect(app.url, user.token, true);
+    const snapshot = await waitForMessage(socket, message => message.type === 'snapshot:portfolio');
+    assert.ok(snapshot.data);
+    assert.equal(socket.protocol, 'apextrade');
+  } finally {
+    socket?.close();
     await app.close();
   }
 });
