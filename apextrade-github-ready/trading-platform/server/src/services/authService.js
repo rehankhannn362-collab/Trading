@@ -8,6 +8,7 @@ import {
 } from 'node:crypto';
 import { promisify } from 'node:util';
 import { accountRegistry as defaultAccountRegistry } from './accountRegistry.js';
+import { database as defaultDatabase } from '../database/database.js';
 
 const scrypt = promisify(scryptCallback);
 const KEY_LENGTH = 64;
@@ -30,7 +31,7 @@ function normalizeEmail(email) {
   const normalized = email.trim().toLowerCase();
   if (
     normalized.length > 254 ||
-    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)
+    !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(normalized)
   ) return null;
   return normalized;
 }
@@ -57,6 +58,7 @@ function toPublicUser(user) {
 export class AuthService {
   constructor({
     accountRegistry = defaultAccountRegistry,
+    database = null,
     tokenTtlMs = TOKEN_TTL_MS,
     now = () => Date.now()
   } = {}) {
@@ -64,12 +66,52 @@ export class AuthService {
       throw new RangeError('Session lifetime must be a positive number of milliseconds');
     }
     this.accountRegistry = accountRegistry;
+    this.database = database;
     this.tokenTtlMs = tokenTtlMs;
     this.now = now;
     this.usersByEmail = new Map();
     this.usersById = new Map();
     this.pendingRegistrations = new Set();
     this.sessionsByTokenHash = new Map();
+    this.loadPersistedRecords();
+  }
+
+  loadPersistedRecords() {
+    if (!this.database) return;
+
+    const users = this.database.prepare(
+      'SELECT id, email, password_salt, password_hash, account_id, created_at FROM users'
+    ).all();
+
+    for (const row of users) {
+      const user = {
+        id: row.id,
+        email: row.email,
+        salt: row.password_salt,
+        passwordHash: Buffer.from(row.password_hash),
+        accountId: row.account_id,
+        createdAt: row.created_at
+      };
+      this.usersByEmail.set(user.email, user);
+      this.usersById.set(user.id, user);
+
+      if (!this.accountRegistry.hasAccount(user.accountId)) {
+        this.accountRegistry.createAccount({ id: user.accountId });
+      }
+    }
+
+    const now = this.now();
+    this.database.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(now);
+    const sessions = this.database.prepare(
+      'SELECT token_hash, user_id, expires_at FROM sessions'
+    ).all();
+
+    for (const row of sessions) {
+      this.sessionsByTokenHash.set(row.token_hash, {
+        userId: row.user_id,
+        expiresAt: row.expires_at
+      });
+    }
   }
 
   async register({ email, password } = {}) {
@@ -95,6 +137,20 @@ export class AuthService {
         accountId: account.id,
         createdAt: new Date(this.now()).toISOString()
       };
+
+      if (this.database) {
+        try {
+          this.database.prepare(`
+            INSERT INTO users (id, email, password_salt, password_hash, account_id, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+          `).run(user.id, user.email, user.salt, user.passwordHash, user.accountId, user.createdAt);
+        } catch (error) {
+          if (String(error.code || '').startsWith('SQLITE_CONSTRAINT')) {
+            throw new AuthError('An account with this email already exists.', 409, 'EMAIL_ALREADY_REGISTERED');
+          }
+          throw error;
+        }
+      }
 
       this.usersByEmail.set(normalizedEmail, user);
       this.usersById.set(user.id, user);
@@ -128,12 +184,14 @@ export class AuthService {
 
     if (session.expiresAt <= this.now()) {
       this.sessionsByTokenHash.delete(tokenHash);
+      this.database?.prepare('DELETE FROM sessions WHERE token_hash = ?').run(tokenHash);
       return null;
     }
 
     const user = this.usersById.get(session.userId);
     if (!user) {
       this.sessionsByTokenHash.delete(tokenHash);
+      this.database?.prepare('DELETE FROM sessions WHERE token_hash = ?').run(tokenHash);
       return null;
     }
     return toPublicUser(user);
@@ -141,21 +199,34 @@ export class AuthService {
 
   revokeToken(token) {
     if (typeof token !== 'string') return false;
-    return this.sessionsByTokenHash.delete(hashToken(token));
+    const tokenHash = hashToken(token);
+    const existed = this.sessionsByTokenHash.delete(tokenHash);
+    if (this.database) {
+      this.database.prepare('DELETE FROM sessions WHERE token_hash = ?').run(tokenHash);
+    }
+    return existed;
   }
 
   createSession(user) {
     const now = this.now();
     for (const [tokenHash, session] of this.sessionsByTokenHash) {
-      if (session.expiresAt <= now) this.sessionsByTokenHash.delete(tokenHash);
+      if (session.expiresAt <= now) {
+        this.sessionsByTokenHash.delete(tokenHash);
+        this.database?.prepare('DELETE FROM sessions WHERE token_hash = ?').run(tokenHash);
+      }
     }
 
     const token = randomBytes(32).toString('base64url');
+    const tokenHash = hashToken(token);
     const expiresAt = now + this.tokenTtlMs;
-    this.sessionsByTokenHash.set(hashToken(token), {
-      userId: user.id,
-      expiresAt
-    });
+
+    if (this.database) {
+      this.database.prepare(
+        'INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)'
+      ).run(tokenHash, user.id, expiresAt, now);
+    }
+
+    this.sessionsByTokenHash.set(tokenHash, { userId: user.id, expiresAt });
     return {
       user: toPublicUser(user),
       token,
@@ -164,4 +235,4 @@ export class AuthService {
   }
 }
 
-export const authService = new AuthService();
+export const authService = new AuthService({ database: defaultDatabase });
