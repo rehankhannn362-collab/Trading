@@ -2,6 +2,10 @@ const API_BASE = '/api';
 let authToken = null;
 let unauthorizedHandler = null;
 
+export function getAuthToken() {
+  return authToken;
+}
+
 export function setAuthToken(token) {
   authToken = token || null;
 }
