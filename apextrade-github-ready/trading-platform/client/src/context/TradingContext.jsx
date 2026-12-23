@@ -197,7 +197,8 @@ export function TradingProvider({ children }) {
       }
     };
 
-    ws.onclose = () => {
+    ws.onclose = event => {
+      if (event.code === 1006 || event.code === 1008) api.getCurrentUser().catch(() => {});
       setWsStatus('disconnected');
       if (reconnectTimeoutRef.current) clearTimeout(reconnectTimeoutRef.current);
       reconnectTimeoutRef.current = setTimeout(connectWs, 2000);
