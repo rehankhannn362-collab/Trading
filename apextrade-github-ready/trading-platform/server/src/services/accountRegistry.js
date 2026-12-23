@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { MatchingEngine, matchingEngine as defaultMatchingEngine } from '../engine/matchingEngine.js';
 import { orderBookManager as defaultOrderBook } from '../engine/orderBook.js';
 import { PortfolioService, portfolioService as defaultPortfolioService } from './portfolioService.js';
+import { database as defaultDatabase } from '../database/database.js';
 
 function validateAccountId(id) {
   if (typeof id !== 'string' || id.trim().length === 0 || id.length > 128) {
@@ -11,21 +12,19 @@ function validateAccountId(id) {
 }
 
 /**
- * In-memory registry of isolated demo trading accounts.
- *
- * Each account owns its portfolio service and matching engine. Market data and
- * the public order book remain shared across accounts by design. This registry
- * is a process-local foundation; persistence and authenticated lookup are
- * introduced in later Phase 3 steps.
+ * Isolated demo accounts backed by SQLite snapshots. Market data and the
+ * public simulated order book remain shared across accounts by design.
  */
 export class AccountRegistry {
   constructor({
     defaultAccountId = 'demo',
     defaultPortfolio = defaultPortfolioService,
     defaultEngine = null,
-    orderBook = defaultOrderBook
+    orderBook = defaultOrderBook,
+    database = null
   } = {}) {
     this.orderBook = orderBook;
+    this.database = database;
     this.defaultAccountId = validateAccountId(defaultAccountId);
     this.accounts = new Map();
     this.accountListeners = new Set();
@@ -41,9 +40,19 @@ export class AccountRegistry {
       portfolioService: defaultPortfolio,
       matchingEngine
     });
+
+    if (this.database) {
+      const savedAccounts = this.database.prepare(
+        'SELECT account_id, state_json FROM account_states'
+      ).all();
+      for (const row of savedAccounts) {
+        if (row.account_id === this.defaultAccountId) continue;
+        this.createAccount({ id: row.account_id, state: JSON.parse(row.state_json) });
+      }
+    }
   }
 
-  createAccount({ id = randomUUID() } = {}) {
+  createAccount({ id = randomUUID(), state = null } = {}) {
     const accountId = validateAccountId(id);
     if (this.accounts.has(accountId)) {
       throw new Error(`Account ${accountId} already exists`);
@@ -54,8 +63,20 @@ export class AccountRegistry {
       portfolioService,
       orderBook: this.orderBook
     });
-    const account = { id: accountId, portfolioService, matchingEngine };
 
+    if (state && typeof state === 'object') {
+      if (state.balances && typeof state.balances === 'object') {
+        portfolioService.balances = { ...state.balances };
+      }
+      portfolioService.positions = Array.isArray(state.positions) ? state.positions : [];
+      portfolioService.closedTrades = Array.isArray(state.closedTrades) ? state.closedTrades : [];
+      matchingEngine.orderHistory = Array.isArray(state.orderHistory) ? state.orderHistory : [];
+      const openOrders = Array.isArray(state.openOrders) ? state.openOrders : [];
+      matchingEngine.openOrders = new Map(openOrders.map(order => [order.id, order]));
+      for (const order of openOrders) this.orderBook.addUserOrder(order);
+    }
+
+    const account = { id: accountId, portfolioService, matchingEngine };
     this.accounts.set(accountId, account);
     for (const listener of this.accountListeners) {
       try { listener(account); } catch (error) {
@@ -63,6 +84,30 @@ export class AccountRegistry {
       }
     }
     return account;
+  }
+
+  persistAccount(accountOrId) {
+    if (!this.database) return;
+    const account = typeof accountOrId === 'string'
+      ? this.requireAccount(accountOrId)
+      : accountOrId;
+    if (!account) throw new Error('Cannot persist an unknown account');
+
+    const state = {
+      balances: account.portfolioService.getBalances(),
+      positions: account.portfolioService.positions,
+      closedTrades: account.portfolioService.closedTrades,
+      openOrders: account.matchingEngine.getOpenOrders(),
+      orderHistory: account.matchingEngine.orderHistory
+    };
+
+    this.database.prepare(`
+      INSERT INTO account_states (account_id, state_json, updated_at)
+      VALUES (?, ?, ?)
+      ON CONFLICT(account_id) DO UPDATE SET
+        state_json = excluded.state_json,
+        updated_at = excluded.updated_at
+    `).run(account.id, JSON.stringify(state), Date.now());
   }
 
   subscribeAccounts(callback) {
@@ -91,4 +136,4 @@ export class AccountRegistry {
   }
 }
 
-export const accountRegistry = new AccountRegistry();
+export const accountRegistry = new AccountRegistry({ database: defaultDatabase });
