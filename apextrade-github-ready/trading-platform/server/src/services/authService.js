@@ -31,7 +31,7 @@ function normalizeEmail(email) {
   const normalized = email.trim().toLowerCase();
   if (
     normalized.length > 254 ||
-    !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(normalized)
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)
   ) return null;
   return normalized;
 }
