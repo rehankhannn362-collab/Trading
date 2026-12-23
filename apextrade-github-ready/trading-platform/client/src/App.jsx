@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { useAuth } from './context/AuthContext.jsx';
 import AuthScreen from './components/auth/AuthScreen.jsx';
+import { TradingProvider } from './context/TradingContext.jsx';
+import { PortfolioProvider } from './context/PortfolioContext.jsx';
 import Header from './components/layout/Header.jsx';
 import MarketTicker from './components/layout/MarketTicker.jsx';
 import TradingChart from './components/chart/TradingChart.jsx';
