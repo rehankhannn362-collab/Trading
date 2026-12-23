@@ -1,0 +1,99 @@
+import { mkdirSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { DatabaseSync } from 'node:sqlite';
+
+const DEFAULT_DATABASE_PATH = resolve(dirname(fileURLToPath(import.meta.url)), '../../data/apextrade.sqlite');
+
+function createDatabasePath(path) {
+  const resolvedPath = resolve(path || DEFAULT_DATABASE_PATH);
+  mkdirSync(dirname(resolvedPath), { recursive: true });
+  return resolvedPath;
+}
+
+/**
+ * Opens the application's SQLite database and applies schema migrations.
+ *
+ * The built-in node:sqlite API is available in the Node 22 runtime used by CI.
+ * Keeping database access synchronous also keeps the existing in-memory
+ * trading services' request lifecycle deterministic.
+ */
+export function createDatabase({ path } = {}) {
+  // Node's test runner starts test files in separate processes. Give each
+  // worker its own default database so parallel imports cannot contend on
+  // WAL setup or migrations. Explicit paths remain untouched for persistence
+  // and restart tests.
+  const configuredPath = path || process.env.DATABASE_PATH ||
+    (process.env.NODE_TEST_CONTEXT
+      ? `${DEFAULT_DATABASE_PATH}.${process.pid}.test`
+      : DEFAULT_DATABASE_PATH);
+  const database = new DatabaseSync(createDatabasePath(configuredPath));
+
+  database.exec('PRAGMA busy_timeout = 5000');
+  database.exec('PRAGMA foreign_keys = ON');
+  database.exec('PRAGMA journal_mode = WAL');
+
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      version INTEGER PRIMARY KEY,
+      applied_at TEXT NOT NULL
+    )
+  `);
+
+  const migrations = [
+    {
+      version: 1,
+      sql: `
+        CREATE TABLE users (
+          id TEXT PRIMARY KEY,
+          email TEXT NOT NULL COLLATE NOCASE UNIQUE,
+          password_salt TEXT NOT NULL,
+          password_hash BLOB NOT NULL,
+          account_id TEXT NOT NULL UNIQUE,
+          created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE sessions (
+          token_hash TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          expires_at INTEGER NOT NULL,
+          created_at INTEGER NOT NULL
+        );
+
+        CREATE INDEX sessions_user_id_idx ON sessions(user_id);
+        CREATE INDEX sessions_expires_at_idx ON sessions(expires_at);
+
+        CREATE TABLE account_states (
+          account_id TEXT PRIMARY KEY,
+          state_json TEXT NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+      `
+    }
+  ];
+
+  for (const migration of migrations) {
+    const applied = database.prepare(
+      'SELECT version FROM schema_migrations WHERE version = ?'
+    ).get(migration.version);
+
+    if (applied) continue;
+
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      database.exec(migration.sql);
+      database.prepare(
+        'INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)'
+      ).run(migration.version, new Date().toISOString());
+      database.exec('COMMIT');
+    } catch (error) {
+      database.exec('ROLLBACK');
+      database.close();
+      throw error;
+    }
+  }
+
+  return database;
+}
+
+export const database = createDatabase();

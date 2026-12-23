@@ -1,0 +1,81 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createDatabase } from '../src/database/database.js';
+import { AccountRegistry } from '../src/services/accountRegistry.js';
+import { AuthService } from '../src/services/authService.js';
+import { PortfolioService } from '../src/services/portfolioService.js';
+import { MatchingEngine } from '../src/engine/matchingEngine.js';
+import { OrderBookManager } from '../src/engine/orderBook.js';
+
+function temporaryDatabase(t) {
+  const directory = mkdtempSync(join(tmpdir(), 'apextrade-sqlite-'));
+  const path = join(directory, 'apextrade.sqlite');
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  return { path, database: createDatabase({ path }) };
+}
+
+test('SQLite migrations are applied once and enable foreign keys', t => {
+  const { path, database } = temporaryDatabase(t);
+  assert.equal(database.prepare('PRAGMA foreign_keys').get().foreign_keys, 1);
+  assert.equal(database.prepare('SELECT version FROM schema_migrations').all().length, 1);
+  database.close();
+
+  const reopened = createDatabase({ path });
+  assert.equal(reopened.prepare('SELECT version FROM schema_migrations').all().length, 1);
+  reopened.close();
+});
+
+test('users, sessions, and account state survive database and service recreation', async t => {
+  const { path, database } = temporaryDatabase(t);
+  const registry = new AccountRegistry({
+    database,
+    defaultPortfolio: new PortfolioService(),
+    orderBook: new OrderBookManager()
+  });
+  const auth = new AuthService({ database, accountRegistry: registry });
+  const session = await auth.register({
+    email: 'persist@example.com',
+    password: 'a-strong-demo-password'
+  });
+
+  const account = registry.requireAccount(session.user.accountId);
+  account.portfolioService.balances.USDT = 4321.25;
+  account.portfolioService.positions = [{
+    id: 'position-persisted',
+    symbol: 'BTC/USDT',
+    side: 'LONG',
+    entryPrice: 65000,
+    quantity: 0.01,
+    leverage: 2,
+    margin: 325,
+    entryFees: 0,
+    liquidationPrice: 33000,
+    takeProfit: null,
+    stopLoss: null,
+    openedAt: 123456
+  }];
+  account.matchingEngine.orderHistory = [{ id: 'order-persisted', status: 'FILLED' }];
+  registry.persistAccount(account);
+  database.close();
+
+  const reopenedDatabase = createDatabase({ path });
+  const reopenedRegistry = new AccountRegistry({
+    database: reopenedDatabase,
+    defaultPortfolio: new PortfolioService(),
+    orderBook: new OrderBookManager()
+  });
+  const reopenedAuth = new AuthService({
+    database: reopenedDatabase,
+    accountRegistry: reopenedRegistry
+  });
+
+  assert.equal(reopenedAuth.authenticate(session.token).email, 'persist@example.com');
+  const restoredAccount = reopenedRegistry.requireAccount(session.user.accountId);
+  assert.equal(restoredAccount.portfolioService.getBalances().USDT, 4321.25);
+  assert.equal(restoredAccount.portfolioService.positions[0].id, 'position-persisted');
+  assert.equal(restoredAccount.matchingEngine.orderHistory[0].id, 'order-persisted');
+  reopenedDatabase.close();
+});

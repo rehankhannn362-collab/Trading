@@ -34,9 +34,9 @@ app.use(express.json({ limit: '1mb' }));
 
 app.use('/api', apiRouter);
 
-// Authentication is now available, but trading REST and WebSocket traffic are
-// still connected to the demo account until the next account-scoping steps.
-// Do not expose this demo trading API as a production financial service.
+// Market data remains public; account-specific REST and WebSocket traffic
+// requires an authenticated session. This is still a simulated demo platform,
+// not a production financial service.
 
 app.get('/health', (req, res) => {
   res.json({ status: 'ok', uptime: process.uptime(), timestamp: Date.now() });

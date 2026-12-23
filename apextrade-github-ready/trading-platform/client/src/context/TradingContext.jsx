@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
-import { api } from '../services/api.js';
+import { api, getAuthToken } from '../services/api.js';
 
 const TradingContext = createContext(null);
 
@@ -139,7 +139,12 @@ export function TradingProvider({ children }) {
     }
 
     setWsStatus('connecting');
-    const ws = new WebSocket(wsUrl);
+    const token = getAuthToken();
+    if (!token) {
+      setWsStatus('disconnected');
+      return;
+    }
+    const ws = new WebSocket(wsUrl, ['apextrade', token]);
     wsRef.current = ws;
 
     ws.onopen = () => {
@@ -192,7 +197,8 @@ export function TradingProvider({ children }) {
       }
     };
 
-    ws.onclose = () => {
+    ws.onclose = event => {
+      if (event.code === 1006 || event.code === 1008) api.getCurrentUser().catch(() => {});
       setWsStatus('disconnected');
       if (reconnectTimeoutRef.current) clearTimeout(reconnectTimeoutRef.current);
       reconnectTimeoutRef.current = setTimeout(connectWs, 2000);

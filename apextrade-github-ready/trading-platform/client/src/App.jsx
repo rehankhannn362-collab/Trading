@@ -1,4 +1,8 @@
 import React, { useState } from 'react';
+import { useAuth } from './context/AuthContext.jsx';
+import AuthScreen from './components/auth/AuthScreen.jsx';
+import { TradingProvider } from './context/TradingContext.jsx';
+import { PortfolioProvider } from './context/PortfolioContext.jsx';
 import Header from './components/layout/Header.jsx';
 import MarketTicker from './components/layout/MarketTicker.jsx';
 import TradingChart from './components/chart/TradingChart.jsx';
@@ -9,7 +13,7 @@ import BottomPanel from './components/portfolio/BottomPanel.jsx';
 import WatchlistModal from './components/watchlist/WatchlistModal.jsx';
 import ToastContainer from './components/common/ToastContainer.jsx';
 
-export default function App() {
+function TradingWorkspace() {
   const [isWatchlistOpen, setIsWatchlistOpen] = useState(false);
   const [rightPanelTab, setRightPanelTab] = useState('book'); // 'book' | 'trades'
 
@@ -82,5 +86,24 @@ export default function App() {
       {/* Toast Notifications */}
       <ToastContainer />
     </div>
+  );
+}
+
+
+export default function App() {
+  const { user, status } = useAuth();
+
+  if (status === 'loading') {
+    return <div className="flex min-h-screen items-center justify-center bg-dark-900 text-sm text-slate-400">Restoring your session…</div>;
+  }
+
+  if (!user) return <AuthScreen />;
+
+  return (
+    <TradingProvider>
+      <PortfolioProvider>
+        <TradingWorkspace />
+      </PortfolioProvider>
+    </TradingProvider>
   );
 }

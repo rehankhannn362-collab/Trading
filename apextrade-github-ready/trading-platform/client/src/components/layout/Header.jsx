@@ -2,10 +2,12 @@ import React, { useState } from 'react';
 import { Activity, Wallet, RefreshCw, Zap, TrendingUp, ShieldCheck } from 'lucide-react';
 import { useTrading } from '../../context/TradingContext.jsx';
 import { usePortfolio } from '../../context/PortfolioContext.jsx';
+import { useAuth } from '../../context/AuthContext.jsx';
 
 export default function Header({ onOpenWatchlist }) {
   const { wsStatus, tickers, setSelectedSymbol } = useTrading();
   const { portfolio, claimFaucet, resetPortfolio } = usePortfolio();
+  const { user, logout } = useAuth();
   const [faucetLoading, setFaucetLoading] = useState(false);
 
   const handleFaucet = async () => {
@@ -91,6 +93,11 @@ export default function Header({ onOpenWatchlist }) {
           <Zap className="w-3.5 h-3.5 fill-current" />
           <span className="hidden sm:inline">Faucet +$10k</span>
         </button>
+
+        <div className="hidden md:flex max-w-36 flex-col text-right">
+          <span className="truncate text-[10px] text-slate-300">{user?.email}</span>
+          <button onClick={logout} className="text-[10px] text-slate-500 hover:text-trade-green">Sign out</button>
+        </div>
 
         {/* Reset Testnet Button */}
         <button
