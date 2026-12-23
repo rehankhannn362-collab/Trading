@@ -19,9 +19,15 @@ export class WebSocketService {
     if (this.wss) throw new Error('WebSocket service is already initialized');
     this.wss = new WebSocketServer({
       server, path: '/ws',
+      handleProtocols: protocols => protocols.has('apextrade') ? 'apextrade' : false,
       verifyClient: ({ req }, done) => {
         let token;
-        try { token = new URL(req.url, 'http://localhost').searchParams.get('token'); } catch {}
+        const offeredProtocols = (req.headers['sec-websocket-protocol'] || '')
+          .split(',').map(value => value.trim()).filter(Boolean);
+        token = offeredProtocols.find(value => /^[A-Za-z0-9_-]{40,128}$/.test(value));
+        if (!token) {
+          try { token = new URL(req.url, 'http://localhost').searchParams.get('token'); } catch {}
+        }
         const user = token ? this.authService.authenticate(token) : null;
         if (!user) return done(false, 401, 'Authentication required');
         req.auth = user;
