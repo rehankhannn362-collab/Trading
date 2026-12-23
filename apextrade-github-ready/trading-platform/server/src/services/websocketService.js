@@ -53,7 +53,11 @@ export class WebSocketService {
         this.orderBook.setMarkPrice(symbol, ticker.price);
         for (const accountId of this.accountRegistry.listAccountIds()) {
           const account = this.accountRegistry.requireAccount(accountId);
-          if (account.matchingEngine.checkTriggers(symbol, ticker.price).length) this.broadcastPortfolioUpdate(accountId);
+          const filledOrders = account.matchingEngine.checkTriggers(symbol, ticker.price);
+          if (filledOrders.length) {
+            this.accountRegistry.persistAccount(account);
+            this.broadcastPortfolioUpdate(accountId);
+          }
           const triggers = account.portfolioService.checkTpSl(symbol, ticker.price);
           for (const trigger of triggers) {
             this.broadcastPrivate(accountId, 'portfolio', {
@@ -61,7 +65,10 @@ export class WebSocketService {
               fillPrice: trigger.fillPrice, pnl: trigger.pnl
             });
           }
-          if (triggers.length) this.broadcastPortfolioUpdate(accountId);
+          if (triggers.length) {
+            this.accountRegistry.persistAccount(account);
+            this.broadcastPortfolioUpdate(accountId);
+          }
         }
         this.broadcastToChannel('tickers', { type: 'tick', symbol, data: ticker });
         const channel = `depth:${symbol}`;
