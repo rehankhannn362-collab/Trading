@@ -24,11 +24,9 @@ async function startApp() {
   };
 }
 
-function connect(url, token, useSubprotocol = false) {
+function connect(url, token) {
   return new Promise((resolve, reject) => {
-    const socket = useSubprotocol
-      ? new WebSocket(url, ['apextrade', token])
-      : new WebSocket(`${url}?token=${encodeURIComponent(token)}`);
+    const socket = new WebSocket(url, ['apextrade', token]);
     socket.messageQueue = [];
     socket.messageWaiters = [];
     socket.on('message', raw => {
@@ -85,7 +83,7 @@ test('browser WebSocket clients can authenticate with a subprotocol token', asyn
   let socket;
   try {
     const user = await register(app.authService, 'ws-subprotocol@example.com');
-    socket = await connect(app.url, user.token, true);
+    socket = await connect(app.url, user.token);
     const snapshot = await waitForMessage(socket, message => message.type === 'snapshot:portfolio');
     assert.ok(snapshot.data);
     assert.equal(socket.protocol, 'apextrade');
