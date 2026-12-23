@@ -15,9 +15,11 @@ export function createOrderController({
         const { symbol, side, type, price, quantity, leverage, takeProfit, stopLoss } = req.body;
         const ticker = simulator.getTicker(symbol);
         const currentMarketPrice = ticker ? ticker.price : null;
-        const order = accountFor(req).matchingEngine.placeOrder({
+        const account = accountFor(req);
+        const order = account.matchingEngine.placeOrder({
           symbol, side, type, price, quantity, leverage, takeProfit, stopLoss, currentMarketPrice
         });
+        accountRegistry.persistAccount(account);
         res.status(201).json({ success: true, data: order });
       } catch (err) {
         res.status(400).json({ success: false, error: err.message });
@@ -26,7 +28,9 @@ export function createOrderController({
 
     cancelOrder: (req, res) => {
       try {
-        const cancelled = accountFor(req).matchingEngine.cancelOrder(req.params.id);
+        const account = accountFor(req);
+        const cancelled = account.matchingEngine.cancelOrder(req.params.id);
+        accountRegistry.persistAccount(account);
         res.json({ success: true, data: cancelled });
       } catch (err) {
         res.status(400).json({ success: false, error: err.message });
