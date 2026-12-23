@@ -32,7 +32,7 @@ export async function fetchJson(url, options = {}) {
 
 function safeSymbol(sym) {
   if (!sym) return '';
-  return encodeURIComponent(sym.replace(/\\//g, '-'));
+  return encodeURIComponent(sym.replace(/\//g, '-'));
 }
 
 export const api = {
