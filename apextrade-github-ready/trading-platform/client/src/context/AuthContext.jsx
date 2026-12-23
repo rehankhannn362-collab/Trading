@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { api, setAuthToken, setUnauthorizedHandler } from '../services/api.js';
+import { api, getAuthToken, setAuthToken, setUnauthorizedHandler } from '../services/api.js';
 
 const AuthContext = createContext(null);
 const TOKEN_KEY = 'apextrade.session.token';
@@ -67,7 +67,7 @@ export function AuthProvider({ children }) {
 
   const logout = useCallback(async () => {
     try {
-      if (readStoredToken()) await api.logout();
+      if (getAuthToken()) await api.logout();
     } finally {
       clearSession();
     }
