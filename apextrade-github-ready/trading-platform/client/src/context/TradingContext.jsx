@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
-import { api } from '../services/api.js';
+import { api, getAuthToken } from '../services/api.js';
 
 const TradingContext = createContext(null);
 
@@ -139,7 +139,12 @@ export function TradingProvider({ children }) {
     }
 
     setWsStatus('connecting');
-    const ws = new WebSocket(wsUrl);
+    const token = getAuthToken();
+    if (!token) {
+      setWsStatus('disconnected');
+      return;
+    }
+    const ws = new WebSocket(wsUrl, ['apextrade', token]);
     wsRef.current = ws;
 
     ws.onopen = () => {
