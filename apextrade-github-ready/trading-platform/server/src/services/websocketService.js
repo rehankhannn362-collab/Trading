@@ -25,10 +25,8 @@ export class WebSocketService {
         const offeredProtocols = (req.headers['sec-websocket-protocol'] || '')
           .split(',').map(value => value.trim()).filter(Boolean);
         token = offeredProtocols.find(value => /^[A-Za-z0-9_-]{40,128}$/.test(value));
-        if (!token) {
-          try { token = new URL(req.url, 'http://localhost').searchParams.get('token'); } catch {}
-        }
-        const user = token ? this.authService.authenticate(token) : null;
+        const hasAppProtocol = offeredProtocols.includes('apextrade');
+        const user = hasAppProtocol && token ? this.authService.authenticate(token) : null;
         if (!user) return done(false, 401, 'Authentication required');
         req.auth = user;
         req.authToken = token;
