@@ -1,8 +1,9 @@
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 
-const DEFAULT_DATABASE_PATH = './data/apextrade.sqlite';
+const DEFAULT_DATABASE_PATH = resolve(dirname(fileURLToPath(import.meta.url)), '../../data/apextrade.sqlite');
 
 function createDatabasePath(path) {
   const resolvedPath = resolve(path || DEFAULT_DATABASE_PATH);
