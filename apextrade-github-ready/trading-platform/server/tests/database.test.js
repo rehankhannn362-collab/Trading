@@ -101,10 +101,23 @@ test('account transaction rolls back in-memory changes when SQLite persistence f
 
   assert.throws(() => registry.transactAccount(account, currentAccount => {
     currentAccount.portfolioService.balances.USDT = startingBalance + 5000;
+    const newOrder = {
+      id: 'order-rolled-back',
+      symbol: 'BTC/USDT',
+      side: 'BUY',
+      price: 60000,
+      quantity: 0.1,
+      filled: 0,
+      status: 'OPEN'
+    };
+    currentAccount.matchingEngine.openOrders.set(newOrder.id, newOrder);
+    registry.orderBook.addUserOrder(newOrder);
     return currentAccount.portfolioService.getBalances();
   }), /simulated disk write failure/);
 
   assert.equal(account.portfolioService.getBalances().USDT, startingBalance);
+  assert.equal(account.matchingEngine.openOrders.has('order-rolled-back'), false);
+  assert.equal(registry.orderBook.userOrders.has('order-rolled-back'), false);
   const saved = database.prepare(
     'SELECT state_json FROM account_states WHERE account_id = ?'
   ).get(account.id);
