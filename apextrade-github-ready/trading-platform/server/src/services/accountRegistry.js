@@ -136,6 +136,18 @@ export class AccountRegistry {
       this.persistAccount(account);
       return result;
     } catch (error) {
+      // Remove both surviving and newly-created orders before restoring the
+      // snapshot. A failed placement may have added an order to the shared book
+      // even though that order is absent from the original snapshot.
+      const mutatedOpenOrders = account.matchingEngine.getOpenOrders();
+      const orderIdsToRemove = new Set([
+        ...mutatedOpenOrders.map(order => order.id),
+        ...snapshot.openOrders.map(order => order.id)
+      ]);
+      for (const orderId of orderIdsToRemove) {
+        this.orderBook.removeUserOrder(orderId);
+      }
+
       account.portfolioService.balances = snapshot.balances;
       account.portfolioService.positions = snapshot.positions;
       account.portfolioService.closedTrades = snapshot.closedTrades;
@@ -144,10 +156,6 @@ export class AccountRegistry {
       );
       account.matchingEngine.orderHistory = snapshot.orderHistory;
 
-      // Restore this account's user orders without touching other accounts.
-      for (const order of account.matchingEngine.getOpenOrders()) {
-        this.orderBook.removeUserOrder(order.id);
-      }
       for (const order of snapshot.openOrders) {
         this.orderBook.addUserOrder(order);
       }
