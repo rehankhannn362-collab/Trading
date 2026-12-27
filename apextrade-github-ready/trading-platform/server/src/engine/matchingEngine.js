@@ -181,7 +181,16 @@ export class MatchingEngine {
     return order;
   }
 
-  checkTriggers(symbol, currentPrice) {
+  hasTriggeredOrder(symbol, currentPrice) {
+    for (const order of this.openOrders.values()) {
+      if (order.symbol !== symbol) continue;
+      if (order.side === 'BUY' && currentPrice <= order.price) return true;
+      if (order.side === 'SELL' && currentPrice >= order.price) return true;
+    }
+    return false;
+  }
+
+  checkTriggers(symbol, currentPrice, { onFill = null } = {}) {
     const executedFills = [];
 
     for (const [orderId, order] of this.openOrders.entries()) {
@@ -224,7 +233,8 @@ export class MatchingEngine {
         order.price = fillPrice;
         this.orderHistory.unshift(order);
 
-        this.notifyFill(order, position);
+        if (onFill) onFill(order, position);
+        else this.notifyFill(order, position);
         executedFills.push(order);
       }
     }

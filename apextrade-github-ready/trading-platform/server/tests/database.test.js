@@ -124,3 +124,64 @@ test('account transaction rolls back in-memory changes when SQLite persistence f
   assert.equal(JSON.parse(saved.state_json).balances.USDT, startingBalance);
   database.close();
 });
+
+test('WebSocket-triggered fills roll back and defer notifications when persistence fails', t => {
+  const { database } = temporaryDatabase(t);
+  const registry = new AccountRegistry({
+    database,
+    defaultPortfolio: new PortfolioService(),
+    orderBook: new OrderBookManager()
+  });
+  const account = registry.createAccount({ id: 'websocket-rollback-account' });
+  const order = account.matchingEngine.placeOrder({
+    symbol: 'BTC/USDT',
+    side: 'BUY',
+    type: 'LIMIT',
+    price: 64000,
+    quantity: 0.01,
+    leverage: 1,
+    currentMarketPrice: 65000
+  });
+  registry.persistAccount(account);
+
+  let notifications = 0;
+  account.matchingEngine.onFill(() => { notifications += 1; });
+  const deferredEvents = [];
+  database.exec(`
+    CREATE TRIGGER reject_websocket_account_update
+    BEFORE UPDATE ON account_states
+    BEGIN
+      SELECT RAISE(ABORT, 'simulated websocket persistence failure');
+    END;
+  `);
+
+  assert.throws(() => registry.transactAccount(account, currentAccount =>
+    currentAccount.matchingEngine.checkTriggers('BTC/USDT', 63000, {
+      onFill: (filledOrder, position) => deferredEvents.push({ order: filledOrder, position })
+    })
+  ), /simulated websocket persistence failure/);
+
+  assert.equal(account.matchingEngine.openOrders.has(order.id), true);
+  assert.equal(registry.orderBook.userOrders.has(order.id), true);
+  assert.equal(account.portfolioService.positions.length, 0);
+  assert.equal(account.matchingEngine.orderHistory.length, 0);
+  assert.equal(deferredEvents.length, 1);
+  assert.equal(notifications, 0);
+
+  database.exec('DROP TRIGGER reject_websocket_account_update');
+  const committedEvents = [];
+  registry.transactAccount(account, currentAccount =>
+    currentAccount.matchingEngine.checkTriggers('BTC/USDT', 63000, {
+      onFill: (filledOrder, position) => committedEvents.push({ order: filledOrder, position })
+    })
+  );
+  for (const event of committedEvents) {
+    account.matchingEngine.notifyFill(event.order, event.position);
+  }
+
+  assert.equal(account.matchingEngine.openOrders.has(order.id), false);
+  assert.equal(registry.orderBook.userOrders.has(order.id), false);
+  assert.equal(account.portfolioService.positions.length, 1);
+  assert.equal(notifications, 1);
+  database.close();
+});

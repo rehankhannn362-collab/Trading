@@ -53,20 +53,29 @@ export class WebSocketService {
         this.orderBook.setMarkPrice(symbol, ticker.price);
         for (const accountId of this.accountRegistry.listAccountIds()) {
           const account = this.accountRegistry.requireAccount(accountId);
-          const filledOrders = account.matchingEngine.checkTriggers(symbol, ticker.price);
-          if (filledOrders.length) {
-            this.accountRegistry.persistAccount(account);
-            this.broadcastPortfolioUpdate(accountId);
+          const hasOrderFill = account.matchingEngine.hasTriggeredOrder(symbol, ticker.price);
+          const hasPositionTrigger = account.portfolioService.hasTpSlTrigger(symbol, ticker.price);
+          if (!hasOrderFill && !hasPositionTrigger) continue;
+
+          const fillEvents = [];
+          const outcome = this.accountRegistry.transactAccount(account, currentAccount => ({
+            filledOrders: currentAccount.matchingEngine.checkTriggers(symbol, ticker.price, {
+              onFill: (order, position) => fillEvents.push({ order, position })
+            }),
+            triggers: currentAccount.portfolioService.checkTpSl(symbol, ticker.price)
+          }));
+
+          // Publish fill events only after the account snapshot is safely saved.
+          for (const { order, position } of fillEvents) {
+            account.matchingEngine.notifyFill(order, position);
           }
-          const triggers = account.portfolioService.checkTpSl(symbol, ticker.price);
-          for (const trigger of triggers) {
+          for (const trigger of outcome.triggers) {
             this.broadcastPrivate(accountId, 'portfolio', {
               type: 'position:closed', reason: trigger.reason, symbol,
               fillPrice: trigger.fillPrice, pnl: trigger.pnl
             });
           }
-          if (triggers.length) {
-            this.accountRegistry.persistAccount(account);
+          if (outcome.triggers.length && !fillEvents.length) {
             this.broadcastPortfolioUpdate(accountId);
           }
         }
