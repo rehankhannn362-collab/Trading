@@ -79,3 +79,35 @@ test('users, sessions, and account state survive database and service recreation
   assert.equal(restoredAccount.matchingEngine.orderHistory[0].id, 'order-persisted');
   reopenedDatabase.close();
 });
+
+test('account transaction rolls back in-memory changes when SQLite persistence fails', t => {
+  const { database } = temporaryDatabase(t);
+  const registry = new AccountRegistry({
+    database,
+    defaultPortfolio: new PortfolioService(),
+    orderBook: new OrderBookManager()
+  });
+  const account = registry.createAccount({ id: 'rollback-account' });
+  registry.persistAccount(account);
+
+  const startingBalance = account.portfolioService.getBalances().USDT;
+  database.exec(`
+    CREATE TRIGGER reject_account_state_update
+    BEFORE UPDATE ON account_states
+    BEGIN
+      SELECT RAISE(ABORT, 'simulated disk write failure');
+    END;
+  `);
+
+  assert.throws(() => registry.transactAccount(account, currentAccount => {
+    currentAccount.portfolioService.balances.USDT = startingBalance + 5000;
+    return currentAccount.portfolioService.getBalances();
+  }), /simulated disk write failure/);
+
+  assert.equal(account.portfolioService.getBalances().USDT, startingBalance);
+  const saved = database.prepare(
+    'SELECT state_json FROM account_states WHERE account_id = ?'
+  ).get(account.id);
+  assert.equal(JSON.parse(saved.state_json).balances.USDT, startingBalance);
+  database.close();
+});
