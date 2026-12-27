@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createDatabase } from '../src/database/database.js';
+import { backupDatabase, createDatabase } from '../src/database/database.js';
 import { AccountRegistry } from '../src/services/accountRegistry.js';
 import { AuthService } from '../src/services/authService.js';
 import { PortfolioService } from '../src/services/portfolioService.js';
@@ -243,4 +243,36 @@ test('concurrent account mutations remain isolated across persistence and regist
     );
   }
   reopenedDatabase.close();
+});
+
+test('SQLite backup can be reopened and recovers account state', async t => {
+  const { path, database } = temporaryDatabase(t);
+  const registry = new AccountRegistry({
+    database,
+    defaultPortfolio: new PortfolioService(),
+    orderBook: new OrderBookManager()
+  });
+  const account = registry.createAccount({ id: 'backup-recovery-account' });
+  registry.transactAccount(account, currentAccount =>
+    currentAccount.portfolioService.claimFaucet(777)
+  );
+
+  const backupPath = join(tmpdir(), `apextrade-backup-${process.pid}-${Date.now()}.sqlite`);
+  t.after(() => rmSync(backupPath, { force: true }));
+  const result = await backupDatabase(database, backupPath);
+  assert.ok(result.pagesCopied > 0);
+  assert.equal(result.path, backupPath);
+
+  database.close();
+  const restoredDatabase = createDatabase({ path: backupPath });
+  assert.equal(restoredDatabase.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
+  const restoredRegistry = new AccountRegistry({
+    database: restoredDatabase,
+    defaultPortfolio: new PortfolioService(),
+    orderBook: new OrderBookManager()
+  });
+  const restoredAccount = restoredRegistry.requireAccount(account.id);
+  assert.equal(restoredAccount.portfolioService.getBalances().USDT, 10777);
+  assert.equal(restoredAccount.portfolioService.getBalances().USD, 10777);
+  restoredDatabase.close();
 });
