@@ -300,6 +300,21 @@ export class PortfolioService {
     return pos;
   }
 
+  hasTpSlTrigger(symbol, currentPrice) {
+    return this.positions.some(pos => {
+      if (pos.symbol !== symbol) return false;
+      if (pos.side === 'LONG') {
+        return (pos.takeProfit && currentPrice >= pos.takeProfit)
+          || (pos.stopLoss && currentPrice <= pos.stopLoss);
+      }
+      if (pos.side === 'SHORT') {
+        return (pos.takeProfit && currentPrice <= pos.takeProfit)
+          || (pos.stopLoss && currentPrice >= pos.stopLoss);
+      }
+      return false;
+    });
+  }
+
   checkTpSl(symbol, currentPrice) {
     const triggered = [];
     for (const pos of [...this.positions]) {
