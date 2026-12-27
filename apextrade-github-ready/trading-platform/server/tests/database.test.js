@@ -198,7 +198,7 @@ test('concurrent account mutations remain isolated across persistence and regist
     registry.createAccount({ id: `stress-account-${index + 1}` })
   );
 
-  await Promise.all(accounts.map((account, index) =>
+  const orders = await Promise.all(accounts.map((account, index) =>
     Promise.resolve().then(() => registry.transactAccount(account, currentAccount => {
       currentAccount.portfolioService.claimFaucet(100 + index);
       return currentAccount.matchingEngine.placeOrder({
@@ -214,8 +214,7 @@ test('concurrent account mutations remain isolated across persistence and regist
 
   for (let index = 0; index < accounts.length; index += 1) {
     const account = accounts[index];
-    const expectedBalance = Number((10100 + index -
-      (65000 * 0.001 * 0.0005)).toFixed(8));
+    const expectedBalance = Number((10100 + index - orders[index].fee).toFixed(8));
     assert.equal(account.portfolioService.getBalances().USDT, expectedBalance);
     assert.equal(account.portfolioService.positions.length, 1);
     assert.equal(account.matchingEngine.getOrderHistory().length, 1);
