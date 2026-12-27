@@ -1,7 +1,8 @@
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, renameSync, rmSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DatabaseSync } from 'node:sqlite';
+import { backup, DatabaseSync } from 'node:sqlite';
+import { randomUUID } from 'node:crypto';
 
 const DEFAULT_DATABASE_PATH = resolve(dirname(fileURLToPath(import.meta.url)), '../../data/apextrade.sqlite');
 
@@ -94,6 +95,33 @@ export function createDatabase({ path } = {}) {
   }
 
   return database;
+}
+
+/**
+ * Create a consistent SQLite backup using Node's online backup API.
+ * The backup is written to a temporary file and renamed into place only
+ * after SQLite reports that the copy completed successfully.
+ */
+export async function backupDatabase(database, destinationPath) {
+  if (!database || typeof database.prepare !== 'function') {
+    throw new TypeError('An open SQLite database connection is required');
+  }
+  if (typeof destinationPath !== 'string' || destinationPath.trim() === '') {
+    throw new TypeError('A backup destination path is required');
+  }
+
+  const destination = resolve(destinationPath);
+  mkdirSync(dirname(destination), { recursive: true });
+  const temporaryPath = `${destination}.${process.pid}.${randomUUID()}.tmp`;
+
+  try {
+    const pagesCopied = await backup(database, temporaryPath);
+    renameSync(temporaryPath, destination);
+    return { path: destination, pagesCopied };
+  } catch (error) {
+    rmSync(temporaryPath, { force: true });
+    throw error;
+  }
 }
 
 export const database = createDatabase();
