@@ -185,3 +185,63 @@ test('WebSocket-triggered fills roll back and defer notifications when persisten
   assert.equal(notifications, 1);
   database.close();
 });
+
+test('concurrent account mutations remain isolated across persistence and registry recovery', async t => {
+  const { path, database } = temporaryDatabase(t);
+  const orderBook = new OrderBookManager();
+  const registry = new AccountRegistry({
+    database,
+    defaultPortfolio: new PortfolioService(),
+    orderBook
+  });
+  const accounts = Array.from({ length: 16 }, (_, index) =>
+    registry.createAccount({ id: `stress-account-${index + 1}` })
+  );
+
+  await Promise.all(accounts.map((account, index) =>
+    Promise.resolve().then(() => registry.transactAccount(account, currentAccount => {
+      currentAccount.portfolioService.claimFaucet(100 + index);
+      return currentAccount.matchingEngine.placeOrder({
+        symbol: 'BTC/USDT',
+        side: index % 2 === 0 ? 'BUY' : 'SELL',
+        type: 'MARKET',
+        quantity: 0.001,
+        leverage: 2,
+        currentMarketPrice: 65000
+      });
+    }))
+  ));
+
+  for (let index = 0; index < accounts.length; index += 1) {
+    const account = accounts[index];
+    const expectedBalance = Number((10100 + index -
+      (65000 * 0.001 * 0.0005)).toFixed(8));
+    assert.equal(account.portfolioService.getBalances().USDT, expectedBalance);
+    assert.equal(account.portfolioService.positions.length, 1);
+    assert.equal(account.matchingEngine.getOrderHistory().length, 1);
+    assert.equal(account.matchingEngine.getOpenOrders().length, 0);
+  }
+
+  assert.equal(database.prepare(
+    'SELECT COUNT(*) AS count FROM account_states'
+  ).get().count, accounts.length);
+  database.close();
+
+  const reopenedDatabase = createDatabase({ path });
+  const recoveredRegistry = new AccountRegistry({
+    database: reopenedDatabase,
+    defaultPortfolio: new PortfolioService(),
+    orderBook: new OrderBookManager()
+  });
+
+  for (let index = 0; index < accounts.length; index += 1) {
+    const recovered = recoveredRegistry.requireAccount(`stress-account-${index + 1}`);
+    assert.equal(recovered.portfolioService.positions.length, 1);
+    assert.equal(recovered.matchingEngine.getOrderHistory().length, 1);
+    assert.equal(
+      recovered.portfolioService.getBalances().USDT,
+      accounts[index].portfolioService.getBalances().USDT
+    );
+  }
+  reopenedDatabase.close();
+});
