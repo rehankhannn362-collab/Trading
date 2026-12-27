@@ -79,3 +79,48 @@ test('users, sessions, and account state survive database and service recreation
   assert.equal(restoredAccount.matchingEngine.orderHistory[0].id, 'order-persisted');
   reopenedDatabase.close();
 });
+
+test('account transaction rolls back in-memory changes when SQLite persistence fails', t => {
+  const { database } = temporaryDatabase(t);
+  const registry = new AccountRegistry({
+    database,
+    defaultPortfolio: new PortfolioService(),
+    orderBook: new OrderBookManager()
+  });
+  const account = registry.createAccount({ id: 'rollback-account' });
+  registry.persistAccount(account);
+
+  const startingBalance = account.portfolioService.getBalances().USDT;
+  database.exec(`
+    CREATE TRIGGER reject_account_state_update
+    BEFORE UPDATE ON account_states
+    BEGIN
+      SELECT RAISE(ABORT, 'simulated disk write failure');
+    END;
+  `);
+
+  assert.throws(() => registry.transactAccount(account, currentAccount => {
+    currentAccount.portfolioService.balances.USDT = startingBalance + 5000;
+    const newOrder = {
+      id: 'order-rolled-back',
+      symbol: 'BTC/USDT',
+      side: 'BUY',
+      price: 60000,
+      quantity: 0.1,
+      filled: 0,
+      status: 'OPEN'
+    };
+    currentAccount.matchingEngine.openOrders.set(newOrder.id, newOrder);
+    registry.orderBook.addUserOrder(newOrder);
+    return currentAccount.portfolioService.getBalances();
+  }), /simulated disk write failure/);
+
+  assert.equal(account.portfolioService.getBalances().USDT, startingBalance);
+  assert.equal(account.matchingEngine.openOrders.has('order-rolled-back'), false);
+  assert.equal(registry.orderBook.userOrders.has('order-rolled-back'), false);
+  const saved = database.prepare(
+    'SELECT state_json FROM account_states WHERE account_id = ?'
+  ).get(account.id);
+  assert.equal(JSON.parse(saved.state_json).balances.USDT, startingBalance);
+  database.close();
+});

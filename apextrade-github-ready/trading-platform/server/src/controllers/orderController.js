@@ -16,10 +16,11 @@ export function createOrderController({
         const ticker = simulator.getTicker(symbol);
         const currentMarketPrice = ticker ? ticker.price : null;
         const account = accountFor(req);
-        const order = account.matchingEngine.placeOrder({
-          symbol, side, type, price, quantity, leverage, takeProfit, stopLoss, currentMarketPrice
-        });
-        accountRegistry.persistAccount(account);
+        const order = accountRegistry.transactAccount(account, currentAccount =>
+          currentAccount.matchingEngine.placeOrder({
+            symbol, side, type, price, quantity, leverage, takeProfit, stopLoss, currentMarketPrice
+          })
+        );
         res.status(201).json({ success: true, data: order });
       } catch (err) {
         res.status(400).json({ success: false, error: err.message });
@@ -29,8 +30,9 @@ export function createOrderController({
     cancelOrder: (req, res) => {
       try {
         const account = accountFor(req);
-        const cancelled = account.matchingEngine.cancelOrder(req.params.id);
-        accountRegistry.persistAccount(account);
+        const cancelled = accountRegistry.transactAccount(account, currentAccount =>
+          currentAccount.matchingEngine.cancelOrder(req.params.id)
+        );
         res.json({ success: true, data: cancelled });
       } catch (err) {
         res.status(400).json({ success: false, error: err.message });
