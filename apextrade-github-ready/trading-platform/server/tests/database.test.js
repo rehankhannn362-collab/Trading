@@ -276,3 +276,14 @@ test('SQLite backup can be reopened and recovers account state', async t => {
   assert.equal(restoredAccount.portfolioService.getBalances().USD, 10777);
   restoredDatabase.close();
 });
+
+test('SQLite backup rejects invalid connections and missing destinations', async () => {
+  await assert.rejects(
+    backupDatabase(null, '/tmp/apextrade-invalid.sqlite'),
+    TypeError
+  );
+  await assert.rejects(
+    backupDatabase({ prepare() {} }, ''),
+    TypeError
+  );
+});
