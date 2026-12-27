@@ -110,6 +110,51 @@ export class AccountRegistry {
     `).run(account.id, JSON.stringify(state), Date.now());
   }
 
+  /**
+   * Run one account mutation as an atomic in-memory + SQLite operation.
+   * If persistence fails, restore the account snapshot and its shared-book
+   * entries before propagating the error to the controller.
+   */
+  transactAccount(accountOrId, operation) {
+    const account = typeof accountOrId === 'string'
+      ? this.requireAccount(accountOrId)
+      : accountOrId;
+    if (!account || typeof operation !== 'function') {
+      throw new TypeError('A valid account and transaction callback are required');
+    }
+
+    const snapshot = {
+      balances: structuredClone(account.portfolioService.balances),
+      positions: structuredClone(account.portfolioService.positions),
+      closedTrades: structuredClone(account.portfolioService.closedTrades),
+      openOrders: structuredClone(account.matchingEngine.getOpenOrders()),
+      orderHistory: structuredClone(account.matchingEngine.orderHistory)
+    };
+
+    try {
+      const result = operation(account);
+      this.persistAccount(account);
+      return result;
+    } catch (error) {
+      account.portfolioService.balances = snapshot.balances;
+      account.portfolioService.positions = snapshot.positions;
+      account.portfolioService.closedTrades = snapshot.closedTrades;
+      account.matchingEngine.openOrders = new Map(
+        snapshot.openOrders.map(order => [order.id, order])
+      );
+      account.matchingEngine.orderHistory = snapshot.orderHistory;
+
+      // Restore this account's user orders without touching other accounts.
+      for (const order of account.matchingEngine.getOpenOrders()) {
+        this.orderBook.removeUserOrder(order.id);
+      }
+      for (const order of snapshot.openOrders) {
+        this.orderBook.addUserOrder(order);
+      }
+      throw error;
+    }
+  }
+
   subscribeAccounts(callback) {
     if (typeof callback !== 'function') throw new TypeError('Account listener must be a function');
     this.accountListeners.add(callback);
