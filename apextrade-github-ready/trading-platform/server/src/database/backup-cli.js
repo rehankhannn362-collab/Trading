@@ -14,7 +14,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { backupDatabase, database, getDatabasePath } from './database.js';
 
 const DEFAULT_RETENTION = 10;
-const BACKUP_PATTERN = /^apextrade-\\d{8}T\\d{9}Z-[0-9a-f-]{36}\\.sqlite$/;
+const BACKUP_PATTERN = /^apextrade-\d{8}T\d{9}Z-[0-9a-f-]{36}\.sqlite$/;
 const REQUIRED_TABLES = ['account_states', 'schema_migrations', 'sessions', 'users'];
 
 function validateRetention(keep) {
@@ -80,7 +80,7 @@ export async function createBackup({
 
   const timestamp = new Date().toISOString()
     .replace(/[-:]/g, '')
-    .replace(/\\.(\\d{3})Z$/, '$1Z');
+    .replace(/\.(\d{3})Z$/, '$1Z');
   const destination = join(
     backupDirectory,
     `apextrade-${timestamp}-${randomUUID()}.sqlite`
