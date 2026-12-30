@@ -92,7 +92,7 @@ trading-platform/
 ## 🚀 Quick Start Guide
 
 ### Prerequisites
-- **Node.js**: v20.19+ or v22.12+ (recommended for current Vite tooling)
+- **Node.js**: v22.16.0 or newer (required for the built-in SQLite backup API)
 - **npm**: v9.0.0 or higher
 
 ### 1. Installation
@@ -125,7 +125,7 @@ npm run dev
 
 ### 3. Running Unit Tests
 
-Run the backend matching-engine suite and frontend portfolio-valuation regression tests:
+Run the complete backend and frontend test suites:
 
 ```bash
 npm test
@@ -191,16 +191,18 @@ Available channels:
 
 ## 🔐 Security, Scope & Production Checklist
 
-This version runs as a **single shared demo account** with in-memory state. It is suitable for local demos, learning, evaluation, and as a starter codebase—not for public multi-user hosting or real customer funds.
+This version includes user authentication, per-account isolation, SQLite persistence, transactional account updates, and private account WebSocket streams. Public market data and the simulated market engine remain shared by design. It is suitable for local demos, learning, evaluation, and as a starter codebase—not for real customer funds or use as a regulated brokerage.
 
 Before turning it into a public service, implement and independently test:
-1. User registration, secure password hashing, verified sessions/JWT rotation, logout and account recovery.
-2. Per-user isolation for balances, orders, positions, trade history and WebSocket subscriptions.
-3. Persistent storage with migrations, backups, transaction boundaries and audit logs.
-4. Server-side authorization on every REST and WebSocket action; never trust client-supplied user IDs.
-5. Rate limits, abuse controls, secure headers, secrets management, HTTPS/WSS and appropriate CSRF protections.
-6. Broker/exchange integration, reconciliation, idempotent order submission, licensed market data, monitoring and incident response—only where legally permitted.
-7. Jurisdiction-specific legal, financial-services, privacy and consumer-protection review before offering real trading.
+1. Email verification, account recovery, session revocation/rotation policy, and stronger operational identity controls.
+2. Rate limits, abuse controls, secure headers, secrets management, HTTPS/WSS and appropriate CSRF protections.
+3. Automated off-host backups, monitoring, alerting, disaster-recovery drills, and audit-log retention.
+4. Broker/exchange integration, reconciliation, idempotent order submission, licensed market data, and incident response—only where legally permitted.
+5. Jurisdiction-specific legal, financial-services, privacy and consumer-protection review before offering real trading.
+
+### Database maintenance
+
+Stop the server before restoring a backup. Create a verified backup with npm run db:backup from this directory. Restore with npm run db:restore -- "path/to/backup.sqlite". The restore command validates SQLite integrity and the expected ApexTrade schema before replacing the live file. It preserves the previous database beside the live file with a .pre-restore- suffix. Backups are stored in server/data/backups by default and the newest 10 are retained. Set DATABASE_PATH to select a different live database location.
 
 The demo faucet is capped at $10,000 per request, but this is not a substitute for authentication or abuse protection. Do not deploy the current shared demo API as a public financial service.
 
