@@ -7,7 +7,9 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
-    "test": "node --test tests/*.test.js"
+    "test": "node --test tests/*.test.js",
+    "db:backup": "node src/database/backup-cli.js create",
+    "db:restore": "node src/database/backup-cli.js restore"
   },
   "dependencies": {
     "cors": "^2.8.5",
