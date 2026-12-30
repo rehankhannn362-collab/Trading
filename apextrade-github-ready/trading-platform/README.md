@@ -204,7 +204,7 @@ Before turning it into a public service, implement and independently test:
 
 Stop the server before restoring a backup. Create a verified backup with npm run db:backup from this directory. Restore with npm run db:restore -- "path/to/backup.sqlite". The restore command validates SQLite integrity and the expected ApexTrade schema before replacing the live file. It preserves the previous database beside the live file with a .pre-restore- suffix. Backups are stored in server/data/backups by default and the newest 10 are retained. Set DATABASE_PATH to select a different live database location.
 
-The demo faucet is capped at $10,000 per request, but this is not a substitute for authentication or abuse protection. Do not deploy the current shared demo API as a public financial service.
+The demo faucet is capped at $10,000 per request, but this is not a substitute for rate limiting or abuse protection. Do not deploy this demo platform as a public financial service.
 
 ## ⚙️ Extending the Platform
 
