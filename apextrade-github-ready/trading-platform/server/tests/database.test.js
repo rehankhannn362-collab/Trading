@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createBackup, restoreBackup } from '../src/database/backup-cli.js';
 import { backupDatabase, createDatabase } from '../src/database/database.js';
 import { AccountRegistry } from '../src/services/accountRegistry.js';
 import { AuthService } from '../src/services/authService.js';
@@ -286,4 +287,124 @@ test('SQLite backup rejects invalid connections and missing destinations', async
     backupDatabase({ prepare() {} }, ''),
     TypeError
   );
+});
+
+
+test('backup command creates validated snapshots and enforces retention', async t => {
+  const { path, database } = temporaryDatabase(t);
+  const backupDirectory = mkdtempSync(join(tmpdir(), 'apextrade-backups-'));
+  t.after(() => rmSync(backupDirectory, { recursive: true, force: true }));
+
+  const first = await createBackup({
+    sourceDatabase: database,
+    databasePath: path,
+    backupDirectory,
+    keep: 2
+  });
+  await new Promise(resolve => setTimeout(resolve, 5));
+  const second = await createBackup({
+    sourceDatabase: database,
+    databasePath: path,
+    backupDirectory,
+    keep: 2
+  });
+  await new Promise(resolve => setTimeout(resolve, 5));
+  const third = await createBackup({
+    sourceDatabase: database,
+    databasePath: path,
+    backupDirectory,
+    keep: 2
+  });
+
+  assert.equal(existsSync(first.path), false);
+  assert.equal(existsSync(second.path), true);
+  assert.equal(existsSync(third.path), true);
+  assert.equal(readdirSync(backupDirectory).filter(name => name.endsWith('.sqlite')).length, 2);
+  assert.equal(third.removed.length, 1);
+  database.close();
+});
+
+test('restore validates a backup and preserves the previous database', t => {
+  const { path: sourcePath, database: sourceDatabase } = temporaryDatabase(t);
+  sourceDatabase.prepare(
+    'INSERT INTO account_states (account_id, state_json, updated_at) VALUES (?, ?, ?)'
+  ).run('restored-account', JSON.stringify({
+    balances: { USDT: 12345 },
+    positions: [],
+    closedTrades: [],
+    openOrders: [],
+    orderHistory: []
+  }), Date.now());
+
+  const backupPath = join(tmpdir(), `apextrade-restore-source-${process.pid}-${Date.now()}.sqlite`);
+  t.after(() => rmSync(backupPath, { force: true }));
+  return backupDatabase(sourceDatabase, backupPath).then(() => {
+    sourceDatabase.close();
+
+    const targetDirectory = mkdtempSync(join(tmpdir(), 'apextrade-restore-target-'));
+    const targetPath = join(targetDirectory, 'live.sqlite');
+    t.after(() => rmSync(targetDirectory, { recursive: true, force: true }));
+
+    const originalDatabase = createDatabase({ path: targetPath });
+    originalDatabase.prepare(
+      'INSERT INTO account_states (account_id, state_json, updated_at) VALUES (?, ?, ?)'
+    ).run('original-account', JSON.stringify({ balances: { USDT: 9000 } }), Date.now());
+    originalDatabase.close();
+
+    const result = restoreBackup({
+      backupPath,
+      databasePath: targetPath,
+      closeDatabaseConnection() {}
+    });
+
+    assert.equal(result.databasePath, targetPath);
+    assert.ok(result.safetyBackupPath);
+    assert.equal(existsSync(result.safetyBackupPath), true);
+
+    const restoredDatabase = createDatabase({ path: targetPath });
+    assert.equal(
+      restoredDatabase.prepare('PRAGMA integrity_check').get().integrity_check,
+      'ok'
+    );
+    assert.equal(
+      restoredDatabase.prepare(
+        'SELECT account_id FROM account_states WHERE account_id = ?'
+      ).get('restored-account').account_id,
+      'restored-account'
+    );
+    assert.equal(
+      restoredDatabase.prepare(
+        'SELECT account_id FROM account_states WHERE account_id = ?'
+      ).get('original-account'),
+      undefined
+    );
+    restoredDatabase.close();
+  });
+});
+
+test('restore rejects a corrupt backup without touching the live database', t => {
+  const { path: livePath, database: liveDatabase } = temporaryDatabase(t);
+  liveDatabase.prepare(
+    'INSERT INTO account_states (account_id, state_json, updated_at) VALUES (?, ?, ?)'
+  ).run('keep-this-account', JSON.stringify({ balances: { USDT: 5000 } }), Date.now());
+
+  const corruptPath = join(tmpdir(), `apextrade-corrupt-${process.pid}-${Date.now()}.sqlite`);
+  writeFileSync(corruptPath, 'this is not a SQLite database');
+  t.after(() => rmSync(corruptPath, { force: true }));
+
+  assert.throws(() => restoreBackup({
+    backupPath: corruptPath,
+    databasePath: livePath,
+    closeDatabaseConnection() {
+      throw new Error('This must not run for an invalid backup');
+    }
+  }));
+
+  assert.equal(
+    liveDatabase.prepare(
+      'SELECT account_id FROM account_states WHERE account_id = ?'
+    ).get('keep-this-account').account_id,
+    'keep-this-account'
+  );
+  liveDatabase.close();
 });

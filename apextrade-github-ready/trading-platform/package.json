@@ -11,7 +11,9 @@
     "build": "npm run build --prefix client",
     "test": "npm run test:server && npm run test:client",
     "test:server": "npm test --prefix server",
-    "test:client": "npm test --prefix client"
+    "test:client": "npm test --prefix client",
+    "db:backup": "npm run db:backup --prefix server --",
+    "db:restore": "npm run db:restore --prefix server --"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"
