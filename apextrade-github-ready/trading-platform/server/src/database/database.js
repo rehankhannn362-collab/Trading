@@ -116,7 +116,7 @@ export async function backupDatabase(database, destinationPath) {
 
   const destination = resolve(destinationPath);
   mkdirSync(dirname(destination), { recursive: true });
-  const temporaryPath = `${destination}.${process.pid}.${randomUUID()}.tmp`;
+  const temporaryPath = resolve(dirname(destination), `.backup-${randomUUID()}.tmp`);
 
   try {
     const pagesCopied = await backup(database, temporaryPath);
