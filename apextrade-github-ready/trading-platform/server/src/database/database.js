@@ -6,8 +6,16 @@ import { randomUUID } from 'node:crypto';
 
 const DEFAULT_DATABASE_PATH = resolve(dirname(fileURLToPath(import.meta.url)), '../../data/apextrade.sqlite');
 
+export function getDatabasePath({ path } = {}) {
+  const configuredPath = path || process.env.DATABASE_PATH ||
+    (process.env.NODE_TEST_CONTEXT
+      ? `${DEFAULT_DATABASE_PATH}.${process.pid}.test`
+      : DEFAULT_DATABASE_PATH);
+  return resolve(configuredPath);
+}
+
 function createDatabasePath(path) {
-  const resolvedPath = resolve(path || DEFAULT_DATABASE_PATH);
+  const resolvedPath = getDatabasePath({ path });
   mkdirSync(dirname(resolvedPath), { recursive: true });
   return resolvedPath;
 }
@@ -24,11 +32,7 @@ export function createDatabase({ path } = {}) {
   // worker its own default database so parallel imports cannot contend on
   // WAL setup or migrations. Explicit paths remain untouched for persistence
   // and restart tests.
-  const configuredPath = path || process.env.DATABASE_PATH ||
-    (process.env.NODE_TEST_CONTEXT
-      ? `${DEFAULT_DATABASE_PATH}.${process.pid}.test`
-      : DEFAULT_DATABASE_PATH);
-  const database = new DatabaseSync(createDatabasePath(configuredPath));
+  const database = new DatabaseSync(createDatabasePath(path));
 
   database.exec('PRAGMA busy_timeout = 5000');
   database.exec('PRAGMA foreign_keys = ON');
