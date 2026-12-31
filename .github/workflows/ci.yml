@@ -19,13 +19,13 @@ jobs:
           node-version: 22
       - name: Install root dependencies
         working-directory: apextrade-github-ready/trading-platform
-        run: npm install
+        run: npm ci
       - name: Install server dependencies
         working-directory: apextrade-github-ready/trading-platform/server
-        run: npm install
+        run: npm ci
       - name: Install client dependencies
         working-directory: apextrade-github-ready/trading-platform/client
-        run: npm install
+        run: npm ci
       - name: Audit server dependencies
         working-directory: apextrade-github-ready/trading-platform/server
         run: |
