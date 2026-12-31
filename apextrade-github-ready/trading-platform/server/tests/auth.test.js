@@ -183,3 +183,36 @@ test('failed initial session insert rolls back registration completely', async t
   assert.equal(service.sessionsByTokenHash.size, 0);
   assert.deepEqual(service.accountRegistry.listAccountIds(), ['demo']);
 });
+
+
+test('expired persisted sessions are removed when the auth service restarts', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'apextrade-auth-expiry-'));
+  const path = join(directory, 'auth.sqlite');
+  let now = 1_800_000_000_000;
+  let database = createDatabase({ path });
+  const registry = new AccountRegistry({ database });
+  const service = createAuthService({ database, accountRegistry: registry, now: () => now, tokenTtlMs: 1000 });
+  const session = await service.register({
+    email: 'restart-expiry@example.com',
+    password: 'correct-horse-battery'
+  });
+  assert.equal(database.prepare('SELECT COUNT(*) AS count FROM sessions').get().count, 1);
+  database.close();
+
+  now += 1001;
+  database = createDatabase({ path });
+  t.after(() => {
+    database.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const restartedRegistry = new AccountRegistry({ database });
+  const restartedService = createAuthService({
+    database,
+    accountRegistry: restartedRegistry,
+    now: () => now,
+    tokenTtlMs: 1000
+  });
+
+  assert.equal(restartedService.authenticate(session.token), null);
+  assert.equal(database.prepare('SELECT COUNT(*) AS count FROM sessions').get().count, 0);
+});
