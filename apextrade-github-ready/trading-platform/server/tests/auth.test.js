@@ -1,4 +1,8 @@
 import test from 'node:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createDatabase } from '../src/database/database.js';
 import assert from 'node:assert/strict';
 import { AccountRegistry } from '../src/services/accountRegistry.js';
 import { AuthError, AuthService } from '../src/services/authService.js';
@@ -147,4 +151,35 @@ test('authentication middleware attaches the verified identity and token', () =>
   assert.equal(continued, true);
   assert.deepEqual(req.auth, user);
   assert.equal(req.authToken, 'a'.repeat(43));
+});
+
+
+test('failed initial session insert rolls back registration completely', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'apextrade-auth-'));
+  const database = createDatabase({ path: join(directory, 'auth.sqlite') });
+  t.after(() => {
+    database.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  database.exec(`
+    CREATE TRIGGER reject_new_sessions
+    BEFORE INSERT ON sessions
+    BEGIN
+      SELECT RAISE(ABORT, 'simulated session persistence failure');
+    END;
+  `);
+
+  const service = createAuthService({ database });
+  await assert.rejects(
+    service.register({ email: 'atomic@example.com', password: 'correct-horse-battery' }),
+    /simulated session persistence failure/
+  );
+
+  assert.equal(database.prepare('SELECT COUNT(*) AS count FROM users').get().count, 0);
+  assert.equal(database.prepare('SELECT COUNT(*) AS count FROM sessions').get().count, 0);
+  assert.equal(service.usersByEmail.size, 0);
+  assert.equal(service.usersById.size, 0);
+  assert.equal(service.sessionsByTokenHash.size, 0);
+  assert.deepEqual(service.accountRegistry.listAccountIds(), ['demo']);
 });
