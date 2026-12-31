@@ -81,12 +81,13 @@ test('readiness returns 503 without leaking database errors when SQLite is unava
   try {
     const response = await fetch(`${app.baseUrl}/health/ready`);
     assert.equal(response.status, 503);
-    assert.deepEqual(await response.json(), {
+    const body = await response.json();
+    assert.deepEqual(body, {
       status: 'error',
       database: 'unavailable',
       timestamp: 1700000000000
     });
-    assert.equal(JSON.stringify(await response.clone().json()).includes('private database failure detail'), false);
+    assert.equal(JSON.stringify(body).includes('private database failure detail'), false);
   } finally {
     await app.close();
   }
