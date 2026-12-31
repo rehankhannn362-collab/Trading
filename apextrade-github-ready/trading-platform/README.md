@@ -247,6 +247,26 @@ The demo faucet is capped at $10,000 per request, but this is not a substitute f
 
 Use liveness to detect a process that needs restarting and readiness to decide whether the instance should receive traffic. Keep these endpoints internal to your infrastructure or monitoring network where practical; they do not expose database details.
 
+### Deployment smoke checks
+
+After starting the backend, run the built-in deployment smoke checks from the `server` directory:
+
+```bash
+npm run smoke:deploy
+```
+
+The command checks liveness, SQLite readiness, public market-data access, rejection of unauthenticated private API requests, and rejection of unauthenticated WebSocket handshakes. It does not create an account or place orders.
+
+For a hosted environment, point it at the deployed backend origin:
+
+```bash
+SMOKE_BASE_URL=https://trade.example.com npm run smoke:deploy
+```
+
+The default target is `http://127.0.0.1:5000`. The smoke check expects the backend to be running and the database to be ready. Run it from a trusted environment; it only makes read-only requests and deliberately tests unauthenticated access.
+
+---
+
 ### Single-origin deployment example (Nginx)
 
 The production client uses same-origin requests for `/api` and `/ws` by default. Serve the built client and reverse-proxy both paths to the Node.js service on the same hostname. This avoids hard-coding a public backend URL into the frontend and allows the browser to use HTTPS/WSS through the TLS-terminating proxy.
