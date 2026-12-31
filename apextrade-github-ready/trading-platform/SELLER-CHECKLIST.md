@@ -17,6 +17,8 @@
 - [ ] Confirm no local .env files, credentials, API keys or personal data are in the ZIP.
 - [ ] Include README and this checklist in the download.
 - [ ] Verify all included images, fonts, icons and other assets may be redistributed.
+- [ ] Choose and document the product licence; add the matching `LICENSE` file only after confirming rights to all shipped code and assets.
+- [ ] Remove local-only test helpers, machine-specific paths, recordings, database files, and other development artifacts from the customer package.
 - [ ] Describe it as a simulated trading platform starter, not a real-money exchange or brokerage.
 
 ## Known scope limitations
