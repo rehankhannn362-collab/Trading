@@ -10,7 +10,8 @@ export function createRequestLogger({ logger, metrics, now = () => process.hrtim
     const startedAt = now();
     req.requestId = requestId;
     res.setHeader('X-Request-ID', requestId);
-    metrics?.beginRequest();
+    const trackMetrics = req.path !== '/metrics';
+    if (trackMetrics) metrics?.beginRequest();
 
     res.on('finish', () => {
       const durationMs = Number(now() - startedAt) / 1e6;
@@ -20,7 +21,7 @@ export function createRequestLogger({ logger, metrics, now = () => process.hrtim
         ? req.method
         : 'OTHER';
 
-      metrics?.observeRequest({
+      if (trackMetrics) metrics?.observeRequest({
         method,
         route,
         statusCode: res.statusCode,
