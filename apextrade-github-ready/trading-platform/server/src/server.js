@@ -1,12 +1,11 @@
+import 'dotenv/config';
 import http from 'http';
 import express from 'express';
 import cors from 'cors';
-import dotenv from 'dotenv';
 import apiRouter from './routes/api.js';
 import { simulator } from './engine/marketSimulator.js';
 import { wsService } from './services/websocketService.js';
-
-dotenv.config();
+import { database } from './database/database.js';
 
 const app = express();
 const server = http.createServer(app);
@@ -53,12 +52,20 @@ server.listen(PORT, () => {
   console.log('===============================================');
 });
 
+let shuttingDown = false;
 const gracefulShutdown = () => {
+  if (shuttingDown) return;
+  shuttingDown = true;
   console.log('\nShutting down gracefully...');
   simulator.stop();
-  server.close(() => {
-    console.log('HTTP and WebSocket servers closed.');
-    process.exit(0);
+  wsService.close();
+  server.close(error => {
+    if (error) {
+      console.error('Error while closing HTTP server:', error);
+      process.exitCode = 1;
+    }
+    database.close();
+    console.log('HTTP, WebSocket, and SQLite resources closed.');
   });
 };
 
