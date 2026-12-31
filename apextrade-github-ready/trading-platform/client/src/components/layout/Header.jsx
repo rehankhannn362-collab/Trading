@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Activity, Wallet, RefreshCw, Zap, TrendingUp, ShieldCheck } from 'lucide-react';
+import { Activity, Wallet, RefreshCw, Zap, TrendingUp } from 'lucide-react';
 import { useTrading } from '../../context/TradingContext.jsx';
 import { usePortfolio } from '../../context/PortfolioContext.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
@@ -12,51 +12,49 @@ export default function Header({ onOpenWatchlist }) {
 
   const handleFaucet = async () => {
     setFaucetLoading(true);
-    await claimFaucet(10000);
-    setFaucetLoading(false);
+    try {
+      await claimFaucet(10000);
+    } finally {
+      setFaucetLoading(false);
+    }
   };
 
   const topPairs = ['BTC/USDT', 'ETH/USDT', 'SOL/USDT', 'NVDA/USD'];
 
   return (
-    <header className="h-14 bg-dark-800 border-b border-dark-700 flex items-center justify-between px-4 text-xs select-none">
-      {/* Brand & Market Selector */}
-      <div className="flex items-center space-x-4">
-        <div 
+    <header className="flex h-14 shrink-0 items-center justify-between border-b border-dark-700 bg-dark-800 px-2 text-xs select-none sm:px-4">
+      <div className="flex min-w-0 items-center space-x-2 sm:space-x-4">
+        <button
+          type="button"
           onClick={onOpenWatchlist}
-          className="flex items-center space-x-2 cursor-pointer group"
+          aria-label="Open market watchlist"
+          className="group flex shrink-0 items-center space-x-2"
         >
-          <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-trade-green to-brand-accent flex items-center justify-center shadow-lg shadow-trade-green/10">
-            <TrendingUp className="w-5 h-5 text-dark-900 font-black stroke-[2.5]" />
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-tr from-trade-green to-brand-accent shadow-lg shadow-trade-green/10">
+            <TrendingUp className="h-5 w-5 stroke-[2.5] text-dark-900" />
           </div>
-          <div className="flex flex-col">
-            <div className="flex items-center space-x-1.5">
-              <span className="font-bold text-sm tracking-wider text-white group-hover:text-trade-green transition-colors">
-                APEX<span className="text-trade-green">TRADE</span>
-              </span>
-              <span className="bg-dark-700 text-slate-400 text-[10px] px-1.5 py-0.5 rounded font-mono font-medium">
-                PRO
-              </span>
-            </div>
-          </div>
-        </div>
+          <span className="text-sm font-bold tracking-wider text-white transition-colors group-hover:text-trade-green">
+            APEX<span className="text-trade-green">TRADE</span>
+          </span>
+          <span className="hidden rounded bg-dark-700 px-1.5 py-0.5 font-mono text-[10px] font-medium text-slate-400 sm:inline">PRO</span>
+        </button>
 
-        {/* Quick Market Marquee */}
-        <div className="hidden lg:flex items-center space-x-2 pl-4 border-l border-dark-700">
+        <div className="hidden items-center space-x-2 border-l border-dark-700 pl-4 lg:flex">
           {topPairs.map(sym => {
-            const t = tickers[sym];
-            if (!t) return null;
-            const isPos = t.change24hPercent >= 0;
+            const ticker = tickers[sym];
+            if (!ticker) return null;
+            const isPositive = ticker.change24hPercent >= 0;
             return (
               <button
                 key={sym}
+                type="button"
                 onClick={() => setSelectedSymbol(sym)}
-                className="flex items-center space-x-1.5 px-2.5 py-1 rounded bg-dark-750 hover:bg-dark-700 border border-dark-700 transition-all font-mono"
+                className="flex items-center space-x-1.5 rounded border border-dark-700 bg-dark-750 px-2.5 py-1 font-mono transition-all hover:bg-dark-700"
               >
-                <span className="text-slate-300 font-medium">{sym.split('/')[0]}</span>
-                <span className="text-white">${t.price.toLocaleString()}</span>
-                <span className={`text-[10px] ${isPos ? 'text-trade-green' : 'text-trade-red'}`}>
-                  {isPos ? '+' : ''}{t.change24hPercent}%
+                <span className="font-medium text-slate-300">{sym.split('/')[0]}</span>
+                <span className="text-white">${ticker.price.toLocaleString()}</span>
+                <span className={`text-[10px] ${isPositive ? 'text-trade-green' : 'text-trade-red'}`}>
+                  {isPositive ? '+' : ''}{ticker.change24hPercent}%
                 </span>
               </button>
             );
@@ -64,17 +62,14 @@ export default function Header({ onOpenWatchlist }) {
         </div>
       </div>
 
-      {/* Right User Bar */}
-      <div className="flex items-center space-x-3">
-        {/* Network / WS Indicator */}
-        <div className="flex items-center space-x-1.5 px-2.5 py-1 rounded bg-dark-750 border border-dark-700">
-          <span className={`w-2 h-2 rounded-full ${wsStatus === 'connected' ? 'bg-trade-green animate-pulse' : 'bg-trade-red'}`} />
-          <span className="text-slate-400 capitalize hidden sm:inline">{wsStatus}</span>
+      <div className="flex shrink-0 items-center space-x-1.5 sm:space-x-3">
+        <div className="flex items-center space-x-1.5 rounded border border-dark-700 bg-dark-750 px-2 py-1">
+          <span className={`h-2 w-2 rounded-full ${wsStatus === 'connected' ? 'animate-pulse bg-trade-green' : 'bg-trade-red'}`} />
+          <span className="hidden capitalize text-slate-400 sm:inline">{wsStatus}</span>
         </div>
 
-        {/* Account Equity Badge */}
-        <div className="flex items-center space-x-2 px-3 py-1 bg-dark-750 border border-dark-700 rounded font-mono">
-          <Wallet className="w-3.5 h-3.5 text-slate-400" />
+        <div className="hidden items-center space-x-2 rounded border border-dark-700 bg-dark-750 px-3 py-1 font-mono sm:flex">
+          <Wallet className="h-3.5 w-3.5 text-slate-400" />
           <div className="flex flex-col text-right">
             <span className="text-[10px] text-slate-400">Equity</span>
             <span className="font-semibold text-white">
@@ -83,29 +78,31 @@ export default function Header({ onOpenWatchlist }) {
           </div>
         </div>
 
-        {/* Faucet Claim Button */}
         <button
+          type="button"
           onClick={handleFaucet}
           disabled={faucetLoading}
-          className="flex items-center space-x-1.5 px-3 py-1.5 rounded bg-trade-green/10 hover:bg-trade-green/20 text-trade-green border border-trade-green/30 font-medium transition-all active:scale-95"
-          title="Deposit $10,000 USDT Testnet Funds"
+          className="flex items-center space-x-1.5 rounded border border-trade-green/30 bg-trade-green/10 px-2 py-1.5 font-medium text-trade-green transition-all hover:bg-trade-green/20 active:scale-95 disabled:cursor-not-allowed disabled:opacity-60 sm:px-3"
+          title="Deposit $10,000 USDT demo funds"
+          aria-label="Claim ten thousand demo USDT"
         >
-          <Zap className="w-3.5 h-3.5 fill-current" />
+          {faucetLoading ? <Activity className="h-3.5 w-3.5 animate-spin" /> : <Zap className="h-3.5 w-3.5 fill-current" />}
           <span className="hidden sm:inline">Faucet +$10k</span>
         </button>
 
-        <div className="hidden md:flex max-w-36 flex-col text-right">
+        <div className="hidden max-w-36 flex-col text-right md:flex">
           <span className="truncate text-[10px] text-slate-300">{user?.email}</span>
-          <button onClick={logout} className="text-[10px] text-slate-500 hover:text-trade-green">Sign out</button>
+          <button type="button" onClick={logout} className="text-[10px] text-slate-500 hover:text-trade-green">Sign out</button>
         </div>
 
-        {/* Reset Testnet Button */}
         <button
+          type="button"
           onClick={resetPortfolio}
-          className="p-1.5 rounded bg-dark-750 hover:bg-dark-700 text-slate-400 hover:text-white border border-dark-700 transition-colors"
-          title="Reset Testnet Account"
+          className="rounded border border-dark-700 bg-dark-750 p-1.5 text-slate-400 transition-colors hover:bg-dark-700 hover:text-white"
+          title="Reset demo account"
+          aria-label="Reset demo account"
         >
-          <RefreshCw className="w-3.5 h-3.5" />
+          <RefreshCw className="h-3.5 w-3.5" />
         </button>
       </div>
     </header>

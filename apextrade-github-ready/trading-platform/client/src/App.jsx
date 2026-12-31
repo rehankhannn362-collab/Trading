@@ -13,88 +13,112 @@ import BottomPanel from './components/portfolio/BottomPanel.jsx';
 import WatchlistModal from './components/watchlist/WatchlistModal.jsx';
 import ToastContainer from './components/common/ToastContainer.jsx';
 
+const mobileTabs = [
+  { id: 'chart', label: 'Chart' },
+  { id: 'book', label: 'Order book' },
+  { id: 'trades', label: 'Trades' },
+  { id: 'trade', label: 'Trade' },
+  { id: 'portfolio', label: 'Portfolio' }
+];
+
 function TradingWorkspace() {
   const [isWatchlistOpen, setIsWatchlistOpen] = useState(false);
-  const [rightPanelTab, setRightPanelTab] = useState('book'); // 'book' | 'trades'
+  const [rightPanelTab, setRightPanelTab] = useState('book');
+  const [mobileTab, setMobileTab] = useState('chart');
 
   return (
-    <div className="flex flex-col h-screen w-screen overflow-hidden bg-dark-900 text-slate-100 font-sans">
-      {/* 1. Header Navigation Bar */}
+    <div className="flex h-screen w-screen flex-col overflow-hidden bg-dark-900 font-sans text-slate-100">
       <Header onOpenWatchlist={() => setIsWatchlistOpen(true)} />
-
-      {/* 2. Market 24h Stats Ticker Bar */}
       <MarketTicker onOpenWatchlist={() => setIsWatchlistOpen(true)} />
 
-      {/* 3. Main Workspace Grid */}
-      <div className="flex-1 flex overflow-hidden">
-        {/* Left / Center Area: Chart (top 60%) + Bottom Panel (bottom 40%) */}
-        <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-          {/* Candlestick & Volume Chart */}
-          <div className="h-[60%] min-h-[300px]">
-            <TradingChart />
+      {/* Compact navigation keeps every workspace panel usable on phones. */}
+      <nav aria-label="Trading workspace" className="flex shrink-0 border-b border-dark-700 bg-dark-800 md:hidden">
+        {mobileTabs.map(tab => (
+          <button
+            key={tab.id}
+            type="button"
+            aria-pressed={mobileTab === tab.id}
+            onClick={() => setMobileTab(tab.id)}
+            className={`min-w-0 flex-1 px-1 py-3 text-[11px] font-medium transition-colors ${
+              mobileTab === tab.id
+                ? 'border-b-2 border-trade-green text-trade-green'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </nav>
+
+      <main className="min-h-0 flex-1 overflow-hidden">
+        <section className="h-full min-h-0 md:hidden">
+          {mobileTab === 'chart' && <TradingChart />}
+          {mobileTab === 'book' && <OrderBook />}
+          {mobileTab === 'trades' && <RecentTrades />}
+          {mobileTab === 'trade' && <OrderForm />}
+          {mobileTab === 'portfolio' && <BottomPanel />}
+        </section>
+
+        {/* Full multi-panel terminal remains unchanged on tablet and desktop. */}
+        <section className="hidden h-full min-h-0 overflow-hidden md:flex">
+          <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+            <div className="h-[60%] min-h-[300px]">
+              <TradingChart />
+            </div>
+            <div className="h-[40%] min-h-[200px]">
+              <BottomPanel />
+            </div>
           </div>
 
-          {/* Positions, Open Orders, and Trade History */}
-          <div className="h-[40%] min-h-[200px]">
-            <BottomPanel />
-          </div>
-        </div>
+          <aside className="flex w-72 shrink-0 flex-col border-r border-dark-700 bg-dark-800 xl:w-80">
+            <div className="flex h-9 items-center space-x-1 border-b border-dark-700 bg-dark-800 px-2">
+              <button
+                type="button"
+                aria-pressed={rightPanelTab === 'book'}
+                onClick={() => setRightPanelTab('book')}
+                className={`flex-1 rounded py-1 text-center text-[11px] font-mono transition-colors ${
+                  rightPanelTab === 'book' ? 'bg-dark-700 font-semibold text-white' : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                Order Book
+              </button>
+              <button
+                type="button"
+                aria-pressed={rightPanelTab === 'trades'}
+                onClick={() => setRightPanelTab('trades')}
+                className={`flex-1 rounded py-1 text-center text-[11px] font-mono transition-colors ${
+                  rightPanelTab === 'trades' ? 'bg-dark-700 font-semibold text-white' : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                Recent Trades
+              </button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-hidden">
+              {rightPanelTab === 'book' ? <OrderBook /> : <RecentTrades />}
+            </div>
+          </aside>
 
-        {/* Middle-Right Area: Order Book & Recent Trades */}
-        <div className="w-72 xl:w-80 flex flex-col border-r border-dark-700 bg-dark-800 flex-shrink-0">
-          {/* Orderbook / Trades Toggle Tabs for Compact Screens */}
-          <div className="h-9 px-2 border-b border-dark-700 flex items-center space-x-1 bg-dark-800">
-            <button
-              onClick={() => setRightPanelTab('book')}
-              className={`flex-1 py-1 text-center rounded text-[11px] font-mono transition-colors ${
-                rightPanelTab === 'book'
-                  ? 'bg-dark-700 text-white font-semibold'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              Order Book
-            </button>
-            <button
-              onClick={() => setRightPanelTab('trades')}
-              className={`flex-1 py-1 text-center rounded text-[11px] font-mono transition-colors ${
-                rightPanelTab === 'trades'
-                  ? 'bg-dark-700 text-white font-semibold'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              Recent Trades
-            </button>
-          </div>
+          <aside className="w-80 shrink-0 border-l border-dark-700 bg-dark-800 xl:w-92">
+            <OrderForm />
+          </aside>
+        </section>
+      </main>
 
-          <div className="flex-1 overflow-hidden">
-            {rightPanelTab === 'book' ? <OrderBook /> : <RecentTrades />}
-          </div>
-        </div>
-
-        {/* Far-Right Area: Interactive Order Entry Form */}
-        <div className="w-80 lg:w-84 xl:w-92 flex-shrink-0 bg-dark-800 border-l border-dark-700">
-          <OrderForm />
-        </div>
-      </div>
-
-      {/* Watchlist Quick Switcher Modal */}
-      <WatchlistModal
-        isOpen={isWatchlistOpen}
-        onClose={() => setIsWatchlistOpen(false)}
-      />
-
-      {/* Toast Notifications */}
+      <WatchlistModal isOpen={isWatchlistOpen} onClose={() => setIsWatchlistOpen(false)} />
       <ToastContainer />
     </div>
   );
 }
 
-
 export default function App() {
   const { user, status } = useAuth();
 
   if (status === 'loading') {
-    return <div className="flex min-h-screen items-center justify-center bg-dark-900 text-sm text-slate-400">Restoring your session…</div>;
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-dark-900 text-sm text-slate-400">
+        Restoring your session…
+      </div>
+    );
   }
 
   if (!user) return <AuthScreen />;
