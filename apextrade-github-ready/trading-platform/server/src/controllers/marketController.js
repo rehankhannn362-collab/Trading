@@ -10,7 +10,7 @@ function normalizeSymbol(sym) {
 
 function parseBoundedInteger(value, fallback, min, max) {
   if (value === undefined) return fallback;
-  if (typeof value !== 'string' || !/^\\d+$/.test(value)) return null;
+  if (typeof value !== 'string' || !/^\d+$/.test(value)) return null;
   const parsed = Number(value);
   return Number.isSafeInteger(parsed) && parsed >= min && parsed <= max ? parsed : null;
 }
