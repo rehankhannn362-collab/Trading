@@ -81,7 +81,7 @@ export function createMetrics({ buckets = DEFAULT_BUCKETS, uptime = () => proces
         '# TYPE process_heap_used_bytes gauge',
         `process_heap_used_bytes ${memory.heapUsed}`
       );
-      return `${lines.join('\\n')}\\n`;
+      return `${lines.join('\n')}\n`;
     }
   };
 }
