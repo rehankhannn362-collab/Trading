@@ -221,7 +221,7 @@ npm run db:restore -- "server/data/backups/apextrade-YYYYMMDDTHHMMSSmmmZ-<uuid>.
 1. Schedule a maintenance window and stop the ApexTrade server. The restore command checkpoints and closes the live SQLite connection; do not run it against a live server.
 2. Confirm the selected backup is the intended recovery point and keep a separate copy of it.
 3. Run the restore command. It checks SQLite integrity and the required ApexTrade tables, migration, and columns before touching the live database.
-4. Restart the server and verify the `/health` endpoint, login, account balances, positions, and open orders.
+4. Restart the server and verify `/health/live` and `/health/ready`, then check login, account balances, positions, and open orders.
 5. Preserve the generated `.pre-restore-` copy until recovery is confirmed. It contains the previous live database and may contain sensitive account data.
 
 Backups are written to `server/data/backups` by default (relative to the configured database file's directory), and the newest 10 are retained. The retention setting only prunes local backup files matching ApexTrade's generated backup naming pattern. It is not an off-host backup policy.
@@ -239,6 +239,13 @@ DATABASE_PATH=/var/lib/apextrade/apextrade.sqlite
 Use your actual frontend origin and provision the database directory before starting the service. Do not point multiple application instances at the same SQLite file over a network filesystem; multi-instance deployments need a shared database and coordinated account-state architecture.
 
 The demo faucet is capped at $10,000 per request, but this is not a substitute for rate limiting or abuse protection. Do not deploy this demo platform as a public financial service.
+
+### Health checks
+
+- `GET /health/live` is a liveness probe. It confirms the Node.js process can serve HTTP requests.
+- `GET /health/ready` is a readiness probe. It runs a lightweight `SELECT 1` against SQLite and returns HTTP `503` when the database cannot be queried.
+
+Use liveness to detect a process that needs restarting and readiness to decide whether the instance should receive traffic. Keep these endpoints internal to your infrastructure or monitoring network where practical; they do not expose database details.
 
 ### Single-origin deployment example (Nginx)
 
