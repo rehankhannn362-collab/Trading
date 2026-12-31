@@ -247,6 +247,38 @@ The demo faucet is capped at $10,000 per request, but this is not a substitute f
 
 Use liveness to detect a process that needs restarting and readiness to decide whether the instance should receive traffic. Keep these endpoints internal to your infrastructure or monitoring network where practical; they do not expose database details.
 
+### Docker Compose deployment
+
+The repository includes a two-container deployment: an Nginx frontend/reverse proxy and a Node.js backend. SQLite is stored in the named `apextrade_data` volume so it survives container recreation.
+
+Requirements: Docker Engine with the Compose plugin.
+
+From the `trading-platform` directory:
+
+```bash
+docker compose build
+docker compose up -d
+docker compose ps
+```
+
+Open `http://localhost:8080`. The backend is not published directly to the host; Nginx proxies `/api`, `/ws`, and the health endpoints.
+
+For a public HTTPS deployment, put a TLS-terminating proxy or managed HTTPS ingress in front of this stack and set `PUBLIC_ORIGIN` to the exact browser origin (scheme and hostname, without a trailing slash), for example `https://trade.example.com`. Set a long random `METRICS_TOKEN` only if the protected metrics endpoint is needed. Do not commit production secrets.
+
+Useful operations:
+
+```bash
+docker compose logs -f
+docker compose restart
+docker compose down
+```
+
+`docker compose down` preserves the named database volume. **Do not** use `docker compose down -v` unless you intentionally want to delete the SQLite data. Back up the database using the documented online backup command before upgrades or maintenance, and store backups outside the container volume.
+
+This Compose setup is a single-instance deployment baseline, not a high-availability or multi-instance architecture. Verify persistent-volume behavior and restore procedures on the actual hosting provider before relying on it.
+
+---
+
 ### Single-origin deployment example (Nginx)
 
 The production client uses same-origin requests for `/api` and `/ws` by default. Serve the built client and reverse-proxy both paths to the Node.js service on the same hostname. This avoids hard-coding a public backend URL into the frontend and allows the browser to use HTTPS/WSS through the TLS-terminating proxy.
