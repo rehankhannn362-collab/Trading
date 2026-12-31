@@ -318,6 +318,10 @@ This is a starter template. Buyers should receive the source code, setup instruc
 ## 📄 License
 MIT License. Free to use, adapt, and build upon.
 
+### Observability runbook
+
+See [`docs/observability-runbook.md`](docs/observability-runbook.md) for recommended alert thresholds, incident investigation steps, secure error-log collection, and current monitoring limitations.
+
 ### Metrics and operational monitoring
 
 ApexTrade exposes a Prometheus-compatible `GET /metrics` endpoint only when the backend has a dedicated `METRICS_TOKEN` configured. Without a token, the endpoint returns `404`. Requests without the correct bearer token receive `401`.
