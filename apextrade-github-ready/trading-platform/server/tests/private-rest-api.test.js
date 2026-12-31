@@ -145,3 +145,36 @@ test('authenticated accounts have isolated wallets, positions, order lists, and 
     await app.close();
   }
 });
+
+test('public market-data endpoints reject unbounded or malformed query parameters', async () => {
+  const app = await startTestApp();
+  try {
+    const invalidPaths = [
+      '/markets/BTC-USDT/candles?limit=999999999',
+      '/markets/BTC-USDT/candles?limit=-1',
+      '/markets/BTC-USDT/candles?limit=1.5',
+      '/markets/BTC-USDT/candles?timeframe=1w',
+      '/markets/BTC-USDT/orderbook?depth=1000000',
+      '/markets/BTC-USDT/orderbook?depth=0',
+      '/markets/BTC-USDT/trades?limit=999999999',
+      '/markets/BTC-USDT/trades?limit=not-a-number',
+      '/markets/UNKNOWN-USDT/orderbook?depth=10'
+    ];
+
+    for (const path of invalidPaths) {
+      const response = await request(app.baseUrl, path);
+      assert.ok([400, 404].includes(response.status), `${path} should be rejected`);
+    }
+
+    const candles = await request(app.baseUrl, '/markets/BTC-USDT/candles?timeframe=1m&limit=500');
+    const orderBook = await request(app.baseUrl, '/markets/BTC-USDT/orderbook?depth=50');
+    const trades = await request(app.baseUrl, '/markets/BTC-USDT/trades?limit=50');
+    assert.equal(candles.status, 200);
+    assert.equal(orderBook.status, 200);
+    assert.equal(orderBook.json.data.bids.length <= 50, true);
+    assert.equal(trades.status, 200);
+    assert.equal(trades.json.data.length <= 50, true);
+  } finally {
+    await app.close();
+  }
+});
