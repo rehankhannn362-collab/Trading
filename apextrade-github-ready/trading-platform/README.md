@@ -368,7 +368,8 @@ This example is a starting configuration, not a hardened Nginx baseline. Add you
 This is a starter template. Buyers should receive the source code, setup instructions, and a clear list of included demo features and limitations. Do not market it as a live broker, exchange, production-ready fintech system, or source of real market prices. Confirm that every included asset may be redistributed under its applicable license before selling.
 
 ## 📄 License
-MIT License. Free to use, adapt, and build upon.
+
+**Licensing decision pending.** The repository previously described the project as MIT-licensed, but a corresponding `LICENSE` file is not currently included. Do not redistribute or advertise the package under the MIT License until the seller has confirmed ownership and redistribution rights for all shipped code and assets and added the matching licence text.
 
 ### Observability runbook
 
