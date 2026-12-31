@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { createBackup, restoreBackup } from '../src/database/backup-cli.js';
 import { backupDatabase, createDatabase } from '../src/database/database.js';
 import { AccountRegistry } from '../src/services/accountRegistry.js';
@@ -405,6 +406,45 @@ test('restore rejects a corrupt backup without touching the live database', t =>
       'SELECT account_id FROM account_states WHERE account_id = ?'
     ).get('keep-this-account').account_id,
     'keep-this-account'
+  );
+  liveDatabase.close();
+});
+
+
+test('restore rejects a structurally incompatible SQLite backup before closing the live database', t => {
+  const { path: livePath, database: liveDatabase } = temporaryDatabase(t);
+  liveDatabase.prepare(
+    'INSERT INTO account_states (account_id, state_json, updated_at) VALUES (?, ?, ?)'
+  ).run('keep-live-account', JSON.stringify({ balances: { USDT: 6500 } }), Date.now());
+
+  const invalidPath = join(tmpdir(), `apextrade-invalid-schema-${process.pid}-${Date.now()}.sqlite`);
+  const invalidDatabase = new DatabaseSync(invalidPath);
+  invalidDatabase.exec(`
+    CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);
+    INSERT INTO schema_migrations (version, applied_at) VALUES (1, 'now');
+    CREATE TABLE users (id TEXT);
+    CREATE TABLE sessions (token_hash TEXT);
+    CREATE TABLE account_states (account_id TEXT);
+  `);
+  invalidDatabase.close();
+  t.after(() => rmSync(invalidPath, { force: true }));
+
+  assert.throws(
+    () => restoreBackup({
+      backupPath: invalidPath,
+      databasePath: livePath,
+      closeDatabaseConnection() {
+        throw new Error('Live database must remain open for an invalid schema');
+      }
+    }),
+    /missing required columns/
+  );
+
+  assert.equal(
+    liveDatabase.prepare(
+      'SELECT account_id FROM account_states WHERE account_id = ?'
+    ).get('keep-live-account').account_id,
+    'keep-live-account'
   );
   liveDatabase.close();
 });

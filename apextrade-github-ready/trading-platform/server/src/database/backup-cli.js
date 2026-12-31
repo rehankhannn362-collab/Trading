@@ -15,7 +15,12 @@ import { backupDatabase, database, getDatabasePath } from './database.js';
 
 const DEFAULT_RETENTION = 10;
 const BACKUP_PATTERN = /^apextrade-\d{8}T\d{9}Z-[0-9a-f-]{36}\.sqlite$/;
-const REQUIRED_TABLES = ['account_states', 'schema_migrations', 'sessions', 'users'];
+const REQUIRED_COLUMNS = {
+  account_states: ['account_id', 'state_json', 'updated_at'],
+  schema_migrations: ['version', 'applied_at'],
+  sessions: ['token_hash', 'user_id', 'expires_at', 'created_at'],
+  users: ['id', 'email', 'password_salt', 'password_hash', 'account_id', 'created_at']
+};
 
 function validateRetention(keep) {
   if (!Number.isInteger(keep) || keep < 1 || keep > 100) {
@@ -31,17 +36,37 @@ function validateBackupFile(filePath) {
 
   const candidate = new DatabaseSync(resolvedPath, { readOnly: true });
   try {
-    const integrity = candidate.prepare('PRAGMA integrity_check').get();
-    if (integrity?.integrity_check !== 'ok') {
+    const integrityResults = candidate.prepare('PRAGMA integrity_check').all();
+    if (integrityResults.length === 0 || integrityResults.some(
+      row => row.integrity_check !== 'ok'
+    )) {
       throw new Error('Backup failed SQLite integrity_check');
     }
 
     const tables = new Set(candidate.prepare(
       "SELECT name FROM sqlite_master WHERE type = 'table'"
     ).all().map(row => row.name));
-    const missing = REQUIRED_TABLES.filter(name => !tables.has(name));
-    if (missing.length > 0) {
-      throw new Error(`Backup is missing required tables: ${missing.join(', ')}`);
+    const missingTables = Object.keys(REQUIRED_COLUMNS).filter(name => !tables.has(name));
+    if (missingTables.length > 0) {
+      throw new Error(`Backup is missing required tables: ${missingTables.join(', ')}`);
+    }
+
+    const migration = candidate.prepare(
+      'SELECT version FROM schema_migrations WHERE version = 1'
+    ).get();
+    if (!migration) {
+      throw new Error('Backup is missing the required database schema migration');
+    }
+
+    for (const [table, requiredColumns] of Object.entries(REQUIRED_COLUMNS)) {
+      const columns = new Set(candidate.prepare(`PRAGMA table_info(${table})`)
+        .all().map(column => column.name));
+      const missingColumns = requiredColumns.filter(column => !columns.has(column));
+      if (missingColumns.length > 0) {
+        throw new Error(
+          `Backup table ${table} is missing required columns: ${missingColumns.join(', ')}`
+        );
+      }
     }
   } finally {
     candidate.close();
