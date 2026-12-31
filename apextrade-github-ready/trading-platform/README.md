@@ -200,9 +200,43 @@ Before turning it into a public service, implement and independently test:
 4. Broker/exchange integration, reconciliation, idempotent order submission, licensed market data, and incident response—only where legally permitted.
 5. Jurisdiction-specific legal, financial-services, privacy and consumer-protection review before offering real trading.
 
-### Database maintenance
+### Database backup and recovery runbook
 
-Stop the server before restoring a backup. Create a verified backup with npm run db:backup from this directory. Restore with npm run db:restore -- "path/to/backup.sqlite". The restore command validates SQLite integrity and the expected ApexTrade schema before replacing the live file. It preserves the previous database beside the live file with a .pre-restore- suffix. Backups are stored in server/data/backups by default and the newest 10 are retained. Set DATABASE_PATH to select a different live database location.
+The SQLite database contains user records, hashed sessions, and persisted account snapshots. Treat it as application data: restrict filesystem access, include it in your backup plan, and never commit it to source control.
+
+Run these commands from the `trading-platform` root:
+
+```bash
+# Create a consistent, schema-validated backup (keeps the newest 10)
+npm run db:backup
+
+# Keep a different number of local backup snapshots
+npm run db:backup -- --keep 20
+
+# Restore a selected backup
+npm run db:restore -- "server/data/backups/apextrade-YYYYMMDDTHHMMSSmmmZ-<uuid>.sqlite"
+```
+
+**Before restoring:**
+1. Schedule a maintenance window and stop the ApexTrade server. The restore command checkpoints and closes the live SQLite connection; do not run it against a live server.
+2. Confirm the selected backup is the intended recovery point and keep a separate copy of it.
+3. Run the restore command. It checks SQLite integrity and the required ApexTrade tables, migration, and columns before touching the live database.
+4. Restart the server and verify the `/health` endpoint, login, account balances, positions, and open orders.
+5. Preserve the generated `.pre-restore-` copy until recovery is confirmed. It contains the previous live database and may contain sensitive account data.
+
+Backups are written to `server/data/backups` by default (relative to the configured database file's directory), and the newest 10 are retained. The retention setting only prunes local backup files matching ApexTrade's generated backup naming pattern. It is not an off-host backup policy.
+
+For hosted deployments, set `DATABASE_PATH` to an absolute path on a persistent, writable volume. Ensure the service account can read, write, and create files in that directory. Back up the database to storage outside the application host using your platform's protected backup process; test restoration periodically. Local snapshots alone do not protect against loss of the host or its volume.
+
+Example environment configuration:
+
+```dotenv
+PORT=5000
+CLIENT_URL=https://your-frontend.example
+DATABASE_PATH=/var/lib/apextrade/apextrade.sqlite
+```
+
+Use your actual frontend origin and provision the database directory before starting the service. Do not point multiple application instances at the same SQLite file over a network filesystem; multi-instance deployments need a shared database and coordinated account-state architecture.
 
 The demo faucet is capped at $10,000 per request, but this is not a substitute for rate limiting or abuse protection. Do not deploy this demo platform as a public financial service.
 
