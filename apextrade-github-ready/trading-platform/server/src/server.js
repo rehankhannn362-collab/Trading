@@ -6,6 +6,7 @@ import apiRouter from './routes/api.js';
 import { simulator } from './engine/marketSimulator.js';
 import { wsService } from './services/websocketService.js';
 import { database } from './database/database.js';
+import { createHealthController } from './controllers/healthController.js';
 
 const app = express();
 const server = http.createServer(app);
@@ -37,9 +38,9 @@ app.use('/api', apiRouter);
 // requires an authenticated session. This is still a simulated demo platform,
 // not a production financial service.
 
-app.get('/health', (req, res) => {
-  res.json({ status: 'ok', uptime: process.uptime(), timestamp: Date.now() });
-});
+const healthController = createHealthController({ database });
+app.get('/health/live', healthController.getLiveness);
+app.get('/health/ready', healthController.getReadiness);
 
 wsService.initialize(server);
 simulator.start();
