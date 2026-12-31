@@ -1,6 +1,6 @@
 import WebSocket from 'ws';
 
-const baseUrl = (process.env.SMOKE_BASE_URL || 'http://127.0.0.1:5000').replace(/\\/$/, '');
+const baseUrl = (process.env.SMOKE_BASE_URL || 'http://127.0.0.1:5000').replace(/\/$/, '');
 const timeoutMs = Number(process.env.SMOKE_TIMEOUT_MS || 5000);
 
 function assert(condition, message) {
