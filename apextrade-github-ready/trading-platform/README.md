@@ -240,6 +240,62 @@ Use your actual frontend origin and provision the database directory before star
 
 The demo faucet is capped at $10,000 per request, but this is not a substitute for rate limiting or abuse protection. Do not deploy this demo platform as a public financial service.
 
+### Single-origin deployment example (Nginx)
+
+The production client uses same-origin requests for `/api` and `/ws` by default. Serve the built client and reverse-proxy both paths to the Node.js service on the same hostname. This avoids hard-coding a public backend URL into the frontend and allows the browser to use HTTPS/WSS through the TLS-terminating proxy.
+
+Build the frontend from the `trading-platform` root:
+
+```bash
+npm ci --prefix client
+npm run build
+```
+
+The static files are written to `client/dist`. Run the backend on a private interface (for example, `127.0.0.1:5000`) and expose only the reverse proxy publicly.
+
+Example Nginx server block (replace the hostname and certificate paths):
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name trade.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/trade.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/trade.example.com/privkey.pem;
+
+    root /srv/apextrade/client/dist;
+    index index.html;
+
+    location /api/ {
+        proxy_pass http://127.0.0.1:5000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location /ws {
+        proxy_pass http://127.0.0.1:5000;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+    }
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}
+```
+
+Keep the Node.js port private; do not expose it directly to the internet. Set `CLIENT_URL=https://trade.example.com` in the backend environment, and set `DATABASE_PATH` to the persistent writable database volume as described above. If the frontend and API use different hostnames, configure the client WebSocket URL with `VITE_WS_URL=wss://your-api.example/ws` at build time and set `CLIENT_URL` to the exact frontend origin. Test login, authenticated REST requests, WebSocket reconnects, and a full page refresh through the deployed proxy before sharing the service.
+
+This example is a starting configuration, not a hardened Nginx baseline. Add your platform's TLS policy, request/body limits, access logging, firewall rules, process supervision, and monitoring before public exposure.
+
+---
+
 ## ⚙️ Extending the Platform
 
 1. **Adding New Pairs**: Add entries to `server/src/config/markets.js` specifying `symbol`, `baseAsset`, `quoteAsset`, `pricePrecision`, `quantityPrecision`, and `volatility`.
