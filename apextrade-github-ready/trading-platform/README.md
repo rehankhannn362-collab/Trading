@@ -52,7 +52,7 @@ trading-platform/
 │   └── tests/
 │       └── engine.test.js         # Built-in unit test suite for matching engine
 │
-└── client/                        # Frontend Terminal (React 19 + Vite + Tailwind)
+└── client/                        # Frontend Terminal (React 18 + Vite + Tailwind)
     ├── package.json
     ├── vite.config.js             # Vite dev server with reverse proxy for API & WS
     ├── tailwind.config.js         # Custom institutional dark terminal theme
