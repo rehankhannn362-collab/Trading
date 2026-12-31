@@ -1,3 +1,5 @@
+import { timingSafeEqual } from 'node:crypto';
+
 const DEFAULT_BUCKETS = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5];
 
 function escapeLabel(value) {
@@ -97,7 +99,7 @@ export function createMetricsHandler({ metrics, token } = {}) {
     const suppliedBuffer = Buffer.from(supplied);
     const valid = expectedBuffer.length === suppliedBuffer.length
       && expectedBuffer.length > 0
-      && (awaitSafeEqual(expectedBuffer, suppliedBuffer));
+      && timingSafeEqual(expectedBuffer, suppliedBuffer);
     if (!valid) return res.sendStatus(401);
 
     res.setHeader('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
@@ -105,9 +107,3 @@ export function createMetricsHandler({ metrics, token } = {}) {
   };
 }
 
-function awaitSafeEqual(left, right) {
-  // Lengths are checked before the constant-time comparison.
-  return timingSafeEqual(left, right);
-}
-
-import { timingSafeEqual } from 'node:crypto';
