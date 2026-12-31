@@ -317,3 +317,19 @@ This is a starter template. Buyers should receive the source code, setup instruc
 
 ## 📄 License
 MIT License. Free to use, adapt, and build upon.
+
+### Metrics and operational monitoring
+
+ApexTrade exposes a Prometheus-compatible `GET /metrics` endpoint only when the backend has a dedicated `METRICS_TOKEN` configured. Without a token, the endpoint returns `404`. Requests without the correct bearer token receive `401`.
+
+Generate a long, unique secret in your deployment secret manager and configure it only on the backend:
+
+```dotenv
+METRICS_TOKEN=replace-with-a-long-random-secret
+```
+
+Scrape the endpoint from a private monitoring network and send the token as an HTTP bearer credential. Do not expose the metrics endpoint publicly or place the token in frontend variables, source control, URLs, or logs. Rotate the token through your deployment secret-management process.
+
+The endpoint currently reports completed HTTP request totals by method, Express route template and status code; request-duration histogram buckets; active HTTP requests; process uptime; and process resident/heap memory. Route templates are used instead of concrete URLs to avoid user IDs and other dynamic path values becoming metric labels. The metrics are in-memory and reset whenever the process restarts; they are operational indicators, not a durable audit trail.
+
+This first monitoring slice does not provide external error aggregation, alert delivery, distributed tracing, or long-term metrics storage. Connect a private Prometheus-compatible scraper and alerting system before relying on it for hosted operations. Continue to use structured JSON application logs for request and error investigation, and keep log retention and access controls appropriate for potentially sensitive operational data.
