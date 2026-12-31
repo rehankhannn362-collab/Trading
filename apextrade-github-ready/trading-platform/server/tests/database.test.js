@@ -60,6 +60,20 @@ test('users, sessions, and account state survive database and service recreation
     openedAt: 123456
   }];
   account.matchingEngine.orderHistory = [{ id: 'order-persisted', status: 'FILLED' }];
+  const openOrder = {
+    id: 'open-order-persisted',
+    symbol: 'BTC/USDT',
+    side: 'BUY',
+    type: 'LIMIT',
+    price: 60000,
+    quantity: 0.01,
+    filled: 0,
+    status: 'OPEN',
+    leverage: 1,
+    createdAt: 123457
+  };
+  account.matchingEngine.openOrders.set(openOrder.id, openOrder);
+  registry.orderBook.addUserOrder(openOrder);
   registry.persistAccount(account);
   database.close();
 
@@ -79,6 +93,8 @@ test('users, sessions, and account state survive database and service recreation
   assert.equal(restoredAccount.portfolioService.getBalances().USDT, 4321.25);
   assert.equal(restoredAccount.portfolioService.positions[0].id, 'position-persisted');
   assert.equal(restoredAccount.matchingEngine.orderHistory[0].id, 'order-persisted');
+  assert.equal(restoredAccount.matchingEngine.getOpenOrders()[0].id, 'open-order-persisted');
+  assert.equal(reopenedRegistry.orderBook.userOrders.has('open-order-persisted'), true);
   reopenedDatabase.close();
 });
 
