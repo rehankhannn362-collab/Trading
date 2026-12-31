@@ -195,7 +195,7 @@ This version includes user authentication, per-account isolation, SQLite persist
 
 Before turning it into a public service, implement and independently test:
 1. Email verification, account recovery, session revocation/rotation policy, and stronger operational identity controls.
-2. Rate limits, abuse controls, secure headers, secrets management, HTTPS/WSS and appropriate CSRF protections.
+2. HTTPS/WSS termination, production secrets management, deployment-specific origin allowlists, and appropriate CSRF protections. The API already includes authentication rate limits, request-body limits, baseline security headers, and WebSocket message limits; these still need deployment-level verification.
 3. Automated off-host backups, monitoring, alerting, disaster-recovery drills, and audit-log retention.
 4. Broker/exchange integration, reconciliation, idempotent order submission, licensed market data, and incident response—only where legally permitted.
 5. Jurisdiction-specific legal, financial-services, privacy and consumer-protection review before offering real trading.
@@ -210,7 +210,7 @@ The demo faucet is capped at $10,000 per request, but this is not a substitute f
 
 1. **Adding New Pairs**: Add entries to `server/src/config/markets.js` specifying `symbol`, `baseAsset`, `quoteAsset`, `pricePrecision`, `quantityPrecision`, and `volatility`.
 2. **Connecting Real Data**: Replace `marketSimulator.js` with an external WebSocket feed (e.g., Binance, Coinbase, Polygon.io, or CCXT).
-3. **Database Persistence**: Replace `in-memory` arrays in `server/src/services/portfolioService.js` with SQLite, PostgreSQL, MongoDB, or Prisma.
+3. **Database Persistence**: User records, hashed sessions, and account snapshots are persisted in SQLite. For multi-instance deployments, evaluate a shared database and coordinated account-state architecture before scaling horizontally.
 
 ---
 
