@@ -7,6 +7,9 @@ import { simulator } from './engine/marketSimulator.js';
 import { wsService } from './services/websocketService.js';
 import { database } from './database/database.js';
 import { createHealthController } from './controllers/healthController.js';
+import { logger } from './utils/logger.js';
+import { createRequestLogger } from './middleware/requestLogger.js';
+import { createErrorHandler } from './middleware/errorHandler.js';
 
 const app = express();
 const server = http.createServer(app);
@@ -16,6 +19,7 @@ const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:5173')
   .split(',').map(origin => origin.trim()).filter(Boolean);
 
 app.disable('x-powered-by');
+app.use(createRequestLogger({ logger }));
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
@@ -42,31 +46,29 @@ const healthController = createHealthController({ database });
 app.get('/health/live', healthController.getLiveness);
 app.get('/health/ready', healthController.getReadiness);
 
+app.use(createErrorHandler({ logger }));
+
 wsService.initialize(server);
 simulator.start();
 
 server.listen(PORT, () => {
-  console.log('===============================================');
-  console.log(`🚀 Apex Trading Server running on port ${PORT}`);
-  console.log(`📡 WebSocket endpoint: ws://localhost:${PORT}/ws`);
-  console.log(`🌐 REST API base: http://localhost:${PORT}/api`);
-  console.log('===============================================');
+  logger.info('server_started', { port: Number(PORT), websocketPath: '/ws', apiPath: '/api' });
 });
 
 let shuttingDown = false;
 const gracefulShutdown = () => {
   if (shuttingDown) return;
   shuttingDown = true;
-  console.log('\nShutting down gracefully...');
+  logger.info('server_shutdown_started');
   simulator.stop();
   wsService.close();
   server.close(error => {
     if (error) {
-      console.error('Error while closing HTTP server:', error);
+      logger.error('http_server_close_failed', { errorName: error.name || 'Error' });
       process.exitCode = 1;
     }
     database.close();
-    console.log('HTTP, WebSocket, and SQLite resources closed.');
+    logger.info('server_shutdown_completed');
   });
 };
 
