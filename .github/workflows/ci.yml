@@ -44,3 +44,30 @@ jobs:
       - name: Build frontend
         working-directory: apextrade-github-ready/trading-platform
         run: npm run build
+      - name: Build deployment containers
+        working-directory: apextrade-github-ready/trading-platform
+        run: docker compose build
+      - name: Start deployment containers
+        working-directory: apextrade-github-ready/trading-platform
+        env:
+          HTTP_PORT: 18080
+          PUBLIC_ORIGIN: http://localhost:18080
+        run: docker compose up -d
+      - name: Run deployment smoke checks through Nginx
+        working-directory: apextrade-github-ready/trading-platform
+        env:
+          SMOKE_BASE_URL: http://127.0.0.1:18080
+          SMOKE_TIMEOUT_MS: 10000
+        run: |
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent "$SMOKE_BASE_URL/health/ready" > /dev/null; then
+              break
+            fi
+            sleep 2
+          done
+          curl --fail --silent "$SMOKE_BASE_URL/health/ready" > /dev/null
+          npm run smoke:deploy --prefix server
+      - name: Stop deployment containers
+        if: always()
+        working-directory: apextrade-github-ready/trading-platform
+        run: docker compose down --volumes
