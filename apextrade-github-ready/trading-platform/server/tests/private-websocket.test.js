@@ -165,6 +165,30 @@ test('a revoked token is rejected on the next client message', async () => {
   }
 });
 
+test('a revoked session is closed before receiving a private broadcast', async () => {
+  const app = await startApp();
+  let socket;
+  try {
+    const user = await register(app.authService, 'ws-broadcast-revoke@example.com');
+    socket = await connect(app.url, user.token);
+    await waitForMessage(socket, message => message.type === 'snapshot:portfolio');
+    app.authService.revokeToken(user.token);
+
+    const closed = new Promise(resolve => socket.once('close', (code, reason) => {
+      resolve({ code, reason: reason.toString() });
+    }));
+    app.service.broadcastPrivate(user.user.accountId, 'portfolio', {
+      type: 'portfolio:updated', data: { portfolio: {}, openOrders: [] }
+    });
+    const result = await closed;
+    assert.equal(result.code, 1008);
+    assert.match(result.reason, /revoked|expired/i);
+  } finally {
+    socket?.close();
+    await app.close();
+  }
+});
+
 test('WebSocket connections reject oversized client messages', async () => {
   const app = await startApp();
   let socket;
