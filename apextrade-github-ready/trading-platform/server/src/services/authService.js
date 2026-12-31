@@ -128,23 +128,34 @@ export class AuthService {
     try {
       const salt = randomBytes(16).toString('hex');
       const passwordHash = await scrypt(password, salt, KEY_LENGTH, SCRYPT_OPTIONS);
-      const account = this.accountRegistry.createAccount();
+      const now = this.now();
       const user = {
         id: randomUUID(),
         email: normalizedEmail,
         salt,
         passwordHash,
-        accountId: account.id,
-        createdAt: new Date(this.now()).toISOString()
+        accountId: randomUUID(),
+        createdAt: new Date(now).toISOString()
       };
+      const token = randomBytes(32).toString('base64url');
+      const tokenHash = hashToken(token);
+      const expiresAt = now + this.tokenTtlMs;
 
       if (this.database) {
+        // The first session is part of registration, so persist both rows
+        // atomically before exposing the user in memory.
+        this.database.exec('BEGIN IMMEDIATE');
         try {
           this.database.prepare(`
             INSERT INTO users (id, email, password_salt, password_hash, account_id, created_at)
             VALUES (?, ?, ?, ?, ?, ?)
           `).run(user.id, user.email, user.salt, user.passwordHash, user.accountId, user.createdAt);
+          this.database.prepare(
+            'INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)'
+          ).run(tokenHash, user.id, expiresAt, now);
+          this.database.exec('COMMIT');
         } catch (error) {
+          this.database.exec('ROLLBACK');
           if (String(error.code || '').startsWith('SQLITE_CONSTRAINT')) {
             throw new AuthError('An account with this email already exists.', 409, 'EMAIL_ALREADY_REGISTERED');
           }
@@ -152,9 +163,15 @@ export class AuthService {
         }
       }
 
+      this.accountRegistry.createAccount({ id: user.accountId });
       this.usersByEmail.set(normalizedEmail, user);
       this.usersById.set(user.id, user);
-      return this.createSession(user);
+      this.sessionsByTokenHash.set(tokenHash, { userId: user.id, expiresAt });
+      return {
+        user: toPublicUser(user),
+        token,
+        expiresAt: new Date(expiresAt).toISOString()
+      };
     } finally {
       this.pendingRegistrations.delete(normalizedEmail);
     }
