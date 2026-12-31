@@ -389,3 +389,8 @@ Scrape the endpoint from a private monitoring network and send the token as an H
 The endpoint currently reports completed HTTP request totals by method, Express route template and status code; request-duration histogram buckets; active HTTP requests; process uptime; and process resident/heap memory. Route templates are used instead of concrete URLs to avoid user IDs and other dynamic path values becoming metric labels. The metrics are in-memory and reset whenever the process restarts; they are operational indicators, not a durable audit trail.
 
 This first monitoring slice does not provide external error aggregation, alert delivery, distributed tracing, or long-term metrics storage. Connect a private Prometheus-compatible scraper and alerting system before relying on it for hosted operations. Continue to use structured JSON application logs for request and error investigation, and keep log retention and access controls appropriate for potentially sensitive operational data.
+
+
+### Customer deployment guide
+
+For a clean-install walkthrough, configuration guidance, safe updates, backup reminders, and troubleshooting, see [docs/customer-deployment-guide.md](docs/customer-deployment-guide.md).
