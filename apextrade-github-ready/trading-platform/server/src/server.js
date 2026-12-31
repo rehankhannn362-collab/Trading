@@ -1,13 +1,11 @@
+import 'dotenv/config';
 import http from 'http';
 import express from 'express';
 import cors from 'cors';
-import dotenv from 'dotenv';
 import apiRouter from './routes/api.js';
 import { simulator } from './engine/marketSimulator.js';
 import { wsService } from './services/websocketService.js';
 import { database } from './database/database.js';
-
-dotenv.config();
 
 const app = express();
 const server = http.createServer(app);
