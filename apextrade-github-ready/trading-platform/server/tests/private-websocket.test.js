@@ -164,3 +164,42 @@ test('a revoked token is rejected on the next client message', async () => {
     await app.close();
   }
 });
+
+test('WebSocket connections reject oversized client messages', async () => {
+  const app = await startApp();
+  let socket;
+  try {
+    const user = await register(app.authService, 'ws-oversize@example.com');
+    socket = await connect(app.url, user.token);
+    await waitForMessage(socket, message => message.type === 'snapshot:portfolio');
+    const closed = new Promise(resolve => socket.once('close', (code, reason) => {
+      resolve({ code, reason: reason.toString() });
+    }));
+    socket.send(JSON.stringify({ action: 'subscribe', channel: 'x'.repeat(20_000) }));
+    const result = await closed;
+    assert.equal(result.code, 1009);
+  } finally {
+    socket?.close();
+    await app.close();
+  }
+});
+
+test('WebSocket connections are closed after excessive client messages', async () => {
+  const app = await startApp();
+  let socket;
+  try {
+    const user = await register(app.authService, 'ws-rate-limit@example.com');
+    socket = await connect(app.url, user.token);
+    await waitForMessage(socket, message => message.type === 'snapshot:portfolio');
+    const closed = new Promise(resolve => socket.once('close', (code, reason) => {
+      resolve({ code, reason: reason.toString() });
+    }));
+    for (let i = 0; i < 61; i += 1) socket.send(JSON.stringify({ action: 'ping' }));
+    const result = await closed;
+    assert.equal(result.code, 1008);
+    assert.match(result.reason, /rate limit/i);
+  } finally {
+    socket?.close();
+    await app.close();
+  }
+});

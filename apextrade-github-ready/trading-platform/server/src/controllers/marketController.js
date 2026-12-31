@@ -1,11 +1,26 @@
-import { MARKETS } from '../config/markets.js';
+import { MARKETS, TIMEFRAMES } from '../config/markets.js';
 import { simulator } from '../engine/marketSimulator.js';
 import { orderBookManager } from '../engine/orderBook.js';
 
 function normalizeSymbol(sym) {
-  if (!sym) return '';
+  if (typeof sym !== 'string' || !sym) return '';
   const decoded = decodeURIComponent(sym);
   return decoded.includes('/') ? decoded : decoded.replace(/[-_]/g, '/');
+}
+
+function parseBoundedInteger(value, fallback, min, max) {
+  if (value === undefined) return fallback;
+  if (typeof value !== 'string' || !/^\d+$/.test(value)) return null;
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed >= min && parsed <= max ? parsed : null;
+}
+
+function invalidQuery(res, message) {
+  return res.status(400).json({ success: false, error: message });
+}
+
+function supportedSymbol(symbol) {
+  return MARKETS.some(market => market.symbol === symbol);
 }
 
 export const marketController = {
@@ -47,9 +62,15 @@ export const marketController = {
   getCandles: (req, res) => {
     try {
       const { symbol } = req.params;
-      const { timeframe = '1m', limit = 200 } = req.query;
+      const { timeframe = '1m' } = req.query;
+      const limit = parseBoundedInteger(req.query.limit, 200, 1, 500);
       const cleanSymbol = normalizeSymbol(symbol);
-      const candles = simulator.getCandles(cleanSymbol, timeframe, Number(limit));
+      if (!supportedSymbol(cleanSymbol)) return res.status(404).json({ success: false, error: 'Market not found' });
+      if (typeof timeframe !== 'string' || !Object.hasOwn(TIMEFRAMES, timeframe)) {
+        return invalidQuery(res, 'Unsupported candle timeframe');
+      }
+      if (limit === null) return invalidQuery(res, 'Limit must be an integer between 1 and 500');
+      const candles = simulator.getCandles(cleanSymbol, timeframe, limit);
       res.json({ success: true, data: candles });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
@@ -59,9 +80,11 @@ export const marketController = {
   getOrderBook: (req, res) => {
     try {
       const { symbol } = req.params;
-      const { depth = 20 } = req.query;
+      const depth = parseBoundedInteger(req.query.depth, 20, 1, 50);
       const cleanSymbol = normalizeSymbol(symbol);
-      const snapshot = orderBookManager.getSnapshot(cleanSymbol, Number(depth));
+      if (!supportedSymbol(cleanSymbol)) return res.status(404).json({ success: false, error: 'Market not found' });
+      if (depth === null) return invalidQuery(res, 'Depth must be an integer between 1 and 50');
+      const snapshot = orderBookManager.getSnapshot(cleanSymbol, depth);
       res.json({ success: true, data: snapshot });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
@@ -71,9 +94,11 @@ export const marketController = {
   getRecentTrades: (req, res) => {
     try {
       const { symbol } = req.params;
-      const { limit = 30 } = req.query;
+      const limit = parseBoundedInteger(req.query.limit, 30, 1, 50);
       const cleanSymbol = normalizeSymbol(symbol);
-      const trades = simulator.getRecentTrades(cleanSymbol, Number(limit));
+      if (!supportedSymbol(cleanSymbol)) return res.status(404).json({ success: false, error: 'Market not found' });
+      if (limit === null) return invalidQuery(res, 'Limit must be an integer between 1 and 50');
+      const trades = simulator.getRecentTrades(cleanSymbol, limit);
       res.json({ success: true, data: trades });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
