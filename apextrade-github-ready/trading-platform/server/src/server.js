@@ -59,7 +59,7 @@ let shuttingDown = false;
 const gracefulShutdown = () => {
   if (shuttingDown) return;
   shuttingDown = true;
-  console.log('\nShutting down gracefully...');
+  logger.info('server_shutdown_started');
   simulator.stop();
   wsService.close();
   server.close(error => {
